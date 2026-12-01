@@ -1,15 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
-- Add opt-in `browserView: "pretty-markdown"` for runtime, Next.js, Vercel, and Netlify: a minimal styled-text browser viewer, while preserving raw Markdown for agent requests.
-
-## 0.4.1
-
-Send canonical `Link` headers on Markdown responses across runtime, Next.js, Vercel static, and Netlify static adapters so search engines consolidate indexing signals onto the HTML URL.
-
-- **Canonical `Link` header on Markdown responses.** Emit `<html-url>; rel="canonical"` in the HTTP `Link` header for `200` page Markdown responses across `agent-readable/runtime`, `agent-readable/next`, `agent-readable/node`, static Vercel builds (honoring `site` and `trailingSlash`), and static Netlify builds. Index responses (`/llms.txt`, `/lm.txt`) and `404`s omit `rel="canonical"`.
-- **Verifier check.** `agent-readable check` / `checkPage()` now verifies that direct `.md` responses include a `Link` header with `rel="canonical"` pointing to the corresponding HTML page.
+- **Optional browser viewer.** Set `browserView: "pretty-markdown"` for a dark, centered, monospace view of `.md` pages in browsers. Markdown remains literal text; agent requests retain raw Markdown. Supported by runtime, Next.js, Node, Vercel, and Netlify adapters with no new dependencies.
+- **Canonical links.** Add HTTP `Link` headers pointing successful page Markdown responses to their HTML canonical URL across all adapters. Runtime handlers accept an optional trusted `origin`; index and missing-page responses omit canonical links.
+- **Verification.** `agent-readable check` now checks canonical links on direct `.md` responses.
+- **CI cleanup.** Remove the unused `pkg-pr-new` preview workflow, which lacked GitHub App access. Normal CI and tag-triggered npm publishing remain enabled.
 
 ## 0.4.0
 
