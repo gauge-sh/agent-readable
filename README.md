@@ -186,37 +186,16 @@ Static builds include a short Gauge attribution in the generated `llms.txt` by d
 
 ## Optional browser viewer: pretty-markdown
 
-Set `browserView: "pretty-markdown"` to give browser visits to `.md` URLs a dark,
-centered, monospace viewer. Markdown syntax stays visible, links become clickable,
-and simple pipe tables render as tables. The viewer uses inline CSS and no JavaScript,
-external fonts, or other assets. Embedded HTML is displayed as text.
+Set `"browserView": "pretty-markdown"` in `agent-readable.json` for static Vercel
+or Netlify builds, or pass `browserView: 'pretty-markdown'` to your runtime/Node
+handler. In Next.js, pass it to `markdown.route({ resolve, ... })`.
 
-For static Vercel or Netlify builds, add this to `agent-readable.json`:
-
-```json
-{
-  "site": "https://example.com",
-  "input": "out",
-  "browserView": "pretty-markdown"
-}
-```
-
-For runtime handlers (including Node), pass the same option:
-
-```js
-const handler = createMarkdownHandler({
-  browserView: 'pretty-markdown',
-  resolve: ({ pathname }) => getMarkdown(pathname),
-});
-```
-
-With Next.js, put `browserView: 'pretty-markdown'` in `markdown.route({ resolve, ... })`,
-not `defineNextMarkdown()`.
+Browser requests to `.md` URLs get a dark, centered, monospace `<pre>` viewer.
+All Markdown stays literal, including links and tables. Embedded HTML is escaped.
+The viewer adds only inline CSS, with no parser, client JavaScript, or dependencies.
 
 The default is `false`. Requests explicitly accepting `text/html` get the viewer;
-requests with no Accept header, `*/*`, or an explicit `text/markdown` or
-`text/x-markdown` media type get the original Markdown. Explicit Markdown media
-types take precedence, even when HTML is also listed. Normal website pages and
-`llms.txt` keep their existing behavior. Responses vary by `Accept`; static hosting
-adapters also disable shared caching on these `.md` URLs to prevent mixed formats.
-Static builds reserve `/_agent-readable/` for generated viewer files.
+no Accept header, `*/*`, or an explicit Markdown media type keeps raw Markdown.
+Normal website pages and `llms.txt` keep their existing behavior. Responses vary
+by `Accept`; static adapters disable shared caching on these `.md` URLs and reserve
+`/_agent-readable/` for generated viewer files.

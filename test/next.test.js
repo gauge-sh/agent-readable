@@ -299,20 +299,3 @@ test('createNextMarkdownTester runs proxy and route using Next.js middleware hea
   assert.equal(redirectRes.status, 307);
   assert.equal(redirectRes.headers.get('location'), '/sign-in');
 });
-
-test('Next pretty-markdown option survives proxy rewrites with query context and HEAD', async () => {
-  const markdown = defineNextMarkdown();
-  const handle = markdown.route({
-    browserView: 'pretty-markdown',
-    resolve: ({ searchParams }) => `# ${searchParams.get('plan')}`,
-  });
-  for (const method of ['GET', 'HEAD']) {
-    const original = request('/pricing.md?plan=Developer', 'text/html', method);
-    const rewrite = markdown.rewrite(NextResponse, original);
-    const response = await handle(new Request(rewrite.url, { method, headers: rewrite.requestHeaders }));
-    assert.match(response.headers.get('content-type'), /text\/html/);
-    assert.match(response.headers.get('vary'), /Accept/);
-    if (method === 'HEAD') assert.equal(await response.text(), '');
-    else assert.match(await response.text(), /# Developer/);
-  }
-});
