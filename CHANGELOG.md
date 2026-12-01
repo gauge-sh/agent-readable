@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- **Optional browser viewer.** Set `browserView: "pretty-markdown"` for a dark, centered, monospace view of `.md` pages in browsers. Markdown remains literal text; agent requests retain raw Markdown. Supported by runtime, Next.js, Node, Vercel, and Netlify adapters with no new dependencies.
+- **Canonical links.** Add HTTP `Link` headers pointing successful page Markdown responses to their HTML canonical URL across all adapters. Runtime handlers accept an optional trusted `origin`; index and missing-page responses omit canonical links.
+- **Verification.** `agent-readable check` now checks canonical links on direct `.md` responses.
+- **CI cleanup.** Remove the unused `pkg-pr-new` preview workflow, which lacked GitHub App access. Normal CI and tag-triggered npm publishing remain enabled.
+
 ## 0.4.0
 
 Fix Next.js 16 rewrite target handoff, add automatic HTML conversion and Netlify static builds, make `defineNextMarkdown` safer by default, and add composable `userAgents` matching and testing helpers.

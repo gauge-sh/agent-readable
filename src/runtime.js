@@ -1,3 +1,4 @@
+import { renderPrettyMarkdown, validateBrowserView, wantsPrettyMarkdown } from './pretty-markdown.js';
 import { matchesUserAgent, userAgentMatchers } from './user-agents.js';
 import { gaugeAttribution } from './attribution.js';
 
@@ -19,6 +20,15 @@ function validateCacheControl(value) {
     throw new TypeError('cacheControl must be a nonempty header value string.');
   }
   return value;
+}
+
+function validateOrigin(origin) {
+  if (origin === undefined) return null;
+  const parsed = new URL(origin);
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+    throw new TypeError('origin must be an HTTP(S) origin.');
+  }
+  return parsed.origin;
 }
 
 /** Explicit Markdown opt-in, with exact media types overriding wildcard ranges. */
@@ -102,16 +112,20 @@ export function createMarkdownHandler({
   resolve,
   index,
   attribution = false,
+  browserView = false,
   exclude,
   userAgents = false,
   match,
+  origin,
   cacheControl = 'no-store',
   notFound = defaultNotFound,
 } = {}) {
   if (typeof resolve !== 'function') throw new TypeError('resolve must be a Markdown resolver function.');
   if (index !== undefined && index !== false && typeof index !== 'function') throw new TypeError('index must be a function or false.');
   if (typeof attribution !== 'boolean') throw new TypeError('attribution must be a boolean.');
+  validateBrowserView(browserView);
   validateMatch(match);
+  const canonicalOrigin = validateOrigin(origin);
   if (typeof cacheControl !== 'function') validateCacheControl(cacheControl);
   if (typeof notFound !== 'string' && typeof notFound !== 'function') throw new TypeError('notFound must be a string or a function.');
   const vary = userAgentMatchers(userAgents).length ? 'Accept, User-Agent' : 'Accept';
@@ -145,7 +159,15 @@ export function createMarkdownHandler({
     if (!target.index && !missing) {
       const canonical = new URL(request.url);
       canonical.pathname = target.pathname;
-      headers.Link = markdownDiscovery(canonical);
+      const canonicalHref = canonicalOrigin
+        ? `${canonicalOrigin}${canonical.pathname}${canonical.search}`
+        : `${canonical.pathname}${canonical.search}`;
+      headers.Link = `${markdownDiscovery(canonical)}, <${canonicalHref}>; rel="canonical"`;
+    }
+    if (browserView === 'pretty-markdown' && !target.index && /\.md\/?$/.test(new URL(request.url).pathname) && wantsPrettyMarkdown(request.headers.get('accept'))) {
+      body = renderPrettyMarkdown(body);
+      headers['Content-Type'] = 'text/html; charset=utf-8';
+      headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     }
     return new Response(request.method === 'HEAD' ? null : body, { status: missing ? 404 : 200, headers });
   };
