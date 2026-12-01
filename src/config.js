@@ -1,12 +1,14 @@
+import { validateBrowserView } from './cool-markdown.js';
 import path from 'node:path';
 import { userAgentMatchers } from './user-agents.js';
 import { lstat } from 'node:fs/promises';
 
 export function validateConfig(config, cwd) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('agent-readable.json must contain an object.');
-  const allowed = ['target', 'site', 'input', 'contentSelector', 'excludeSelectors', 'exclude', 'llms', 'llmsFull', 'markdown', 'attribution', 'userAgents', 'trailingSlash'];
+  const allowed = ['browserView', 'target', 'site', 'input', 'contentSelector', 'excludeSelectors', 'exclude', 'llms', 'llmsFull', 'markdown', 'attribution', 'userAgents', 'trailingSlash'];
   for (const key of Object.keys(config)) if (!allowed.includes(key)) throw new Error(`Unknown configuration option: ${key}`);
   if (config.target !== undefined && !['vercel', 'netlify'].includes(config.target)) throw new Error('target must be vercel or netlify.');
+  validateBrowserView(config.browserView);
   userAgentMatchers(config.userAgents);
   if (config.trailingSlash !== undefined && typeof config.trailingSlash !== 'boolean') throw new Error('trailingSlash must be a boolean.');
   const site = new URL(config.site);

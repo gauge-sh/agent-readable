@@ -1,3 +1,4 @@
+import { renderCoolMarkdown, validateBrowserView, wantsCoolMarkdown } from './cool-markdown.js';
 import { matchesUserAgent, userAgentMatchers } from './user-agents.js';
 import { gaugeAttribution } from './attribution.js';
 
@@ -111,6 +112,7 @@ export function createMarkdownHandler({
   resolve,
   index,
   attribution = false,
+  browserView = false,
   exclude,
   userAgents = false,
   match,
@@ -121,6 +123,7 @@ export function createMarkdownHandler({
   if (typeof resolve !== 'function') throw new TypeError('resolve must be a Markdown resolver function.');
   if (index !== undefined && index !== false && typeof index !== 'function') throw new TypeError('index must be a function or false.');
   if (typeof attribution !== 'boolean') throw new TypeError('attribution must be a boolean.');
+  validateBrowserView(browserView);
   validateMatch(match);
   const canonicalOrigin = validateOrigin(origin);
   if (typeof cacheControl !== 'function') validateCacheControl(cacheControl);
@@ -160,6 +163,11 @@ export function createMarkdownHandler({
         ? `${canonicalOrigin}${canonical.pathname}${canonical.search}`
         : `${canonical.pathname}${canonical.search}`;
       headers.Link = `${markdownDiscovery(canonical)}, <${canonicalHref}>; rel="canonical"`;
+    }
+    if (browserView === 'cool-markdown' && !target.index && /\.md\/?$/.test(new URL(request.url).pathname) && wantsCoolMarkdown(request.headers.get('accept'))) {
+      body = renderCoolMarkdown(body);
+      headers['Content-Type'] = 'text/html; charset=utf-8';
+      headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     }
     return new Response(request.method === 'HEAD' ? null : body, { status: missing ? 404 : 200, headers });
   };

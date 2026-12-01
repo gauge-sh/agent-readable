@@ -183,3 +183,40 @@ npm run demo
 `agent-readable` is an open-source project by Gauge, licensed under [MIT](https://github.com/gauge-sh/agent-readable/blob/main/LICENSE).
 
 Static builds include a short Gauge attribution in the generated `llms.txt` by default; set `"attribution": false` to omit it. Runtime indexes opt in with `attribution: true`. Attribution never modifies individual Markdown pages.
+
+## Optional browser viewer: cool-markdown
+
+Set `browserView: "cool-markdown"` to give browser visits to `.md` URLs a dark,
+centered, monospace viewer. Markdown syntax stays visible, links become clickable,
+and simple pipe tables render as tables. The viewer uses inline CSS and no JavaScript,
+external fonts, or other assets. Embedded HTML is displayed as text.
+
+For static Vercel or Netlify builds, add this to `agent-readable.json`:
+
+```json
+{
+  "site": "https://example.com",
+  "input": "out",
+  "browserView": "cool-markdown"
+}
+```
+
+For runtime handlers (including Node), pass the same option:
+
+```js
+const handler = createMarkdownHandler({
+  browserView: 'cool-markdown',
+  resolve: ({ pathname }) => getMarkdown(pathname),
+});
+```
+
+With Next.js, put `browserView: 'cool-markdown'` in `markdown.route({ resolve, ... })`,
+not `defineNextMarkdown()`.
+
+The default is `false`. Requests explicitly accepting `text/html` get the viewer;
+requests with no Accept header, `*/*`, or an explicit `text/markdown` or
+`text/x-markdown` media type get the original Markdown. Explicit Markdown media
+types take precedence, even when HTML is also listed. Normal website pages and
+`llms.txt` keep their existing behavior. Responses vary by `Accept`; static hosting
+adapters also disable shared caching on these `.md` URLs to prevent mixed formats.
+Static builds reserve `/_agent-readable/` for generated viewer files.

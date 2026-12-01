@@ -42,6 +42,8 @@ export interface NextMarkdownOptions extends MarkdownRoutingOptions {
 }
 
 export interface NextMarkdownRouteOptions {
+  /** Opt-in styled HTML for browser requests to .md URLs; raw Markdown otherwise. */
+  browserView?: false | 'cool-markdown';
   resolve: MarkdownResolver;
   index?: MarkdownResolver;
   attribution?: boolean;
