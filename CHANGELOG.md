@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add opt-in `browserView: "cool-markdown"` for runtime, Next.js, Vercel, and Netlify: a script-free browser viewer with clickable links and tables, while preserving raw Markdown for agent requests.
+- Add opt-in `browserView: "pretty-markdown"` for runtime, Next.js, Vercel, and Netlify: a script-free browser viewer with clickable links and tables, while preserving raw Markdown for agent requests.
 
 ## 0.4.1
 

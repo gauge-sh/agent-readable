@@ -1,4 +1,4 @@
-import { validateBrowserView } from './cool-markdown.js';
+import { validateBrowserView } from './pretty-markdown.js';
 import path from 'node:path';
 import { userAgentMatchers } from './user-agents.js';
 import { lstat } from 'node:fs/promises';

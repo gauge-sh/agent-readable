@@ -30,7 +30,7 @@ export function createNetlifyHandler(pages, patterns, excludedPatterns, rejectio
     const viewer = direct && browserAcceptPattern && new RegExp(browserAcceptPattern).test(accept);
     if (viewer) {
       await response.body?.cancel();
-      const destination = new URL(`/_agent-readable/cool-markdown${directPage.markdown}.html`, url);
+      const destination = new URL(`/_agent-readable/pretty-markdown${directPage.markdown}.html`, url);
       response = await fetch(destination, { method: request.method, redirect: 'manual', headers: { Accept: 'text/html' } });
     }
     const headers = new Headers(response.headers);

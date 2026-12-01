@@ -45,7 +45,7 @@ export type MarkdownNotFound =
 
 export interface MarkdownHandlerOptions extends MarkdownHeaderOptions {
   /** Opt-in styled HTML for browser requests to .md URLs; raw Markdown otherwise. */
-  browserView?: false | 'cool-markdown';
+  browserView?: false | 'pretty-markdown';
   resolve: MarkdownResolver;
   index?: MarkdownResolver | false;
   attribution?: boolean;

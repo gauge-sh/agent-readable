@@ -1,17 +1,17 @@
 // Shared by runtime handlers and generated static hosting adapters.
 // Explicit Markdown media types always keep the raw representation.
 export const browserAcceptPattern = String.raw`^(?!.*[tT][eE][xX][tT]/(?:[xX]-)?[mM][aA][rR][kK][dD][oO][wW][nN])(?:[^,]*,)*\s*[tT][eE][xX][tT]/[hH][tT][mM][lL]\s*(?:;\s*[qQ]\s*=\s*(?:1(?:\.0{0,3})?|0\.(?!0{1,3}(?:\s*,|\s*$))\d{1,3})\s*)?(?:,.*)?$`;
-export const wantsCoolMarkdown = accept => new RegExp(browserAcceptPattern).test(accept || '');
-export const viewerPath = markdown => `/_agent-readable/cool-markdown${markdown}.html`;
+export const wantsPrettyMarkdown = accept => new RegExp(browserAcceptPattern).test(accept || '');
+export const viewerPath = markdown => `/_agent-readable/pretty-markdown${markdown}.html`;
 
 export function validateBrowserView(value) {
-  if (value !== undefined && value !== false && value !== 'cool-markdown') {
-    throw new TypeError('browserView must be false or "cool-markdown".');
+  if (value !== undefined && value !== false && value !== 'pretty-markdown') {
+    throw new TypeError('browserView must be false or "pretty-markdown".');
   }
 }
 
 /** Small, script-free HTML viewer. Markdown syntax stays visible except links and tables. */
-export function renderCoolMarkdown(markdown) {
+export function renderPrettyMarkdown(markdown) {
   const escape = text => text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const inline = text => {
     // Keep inline code literal, and never interpret embedded HTML.

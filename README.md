@@ -184,9 +184,9 @@ npm run demo
 
 Static builds include a short Gauge attribution in the generated `llms.txt` by default; set `"attribution": false` to omit it. Runtime indexes opt in with `attribution: true`. Attribution never modifies individual Markdown pages.
 
-## Optional browser viewer: cool-markdown
+## Optional browser viewer: pretty-markdown
 
-Set `browserView: "cool-markdown"` to give browser visits to `.md` URLs a dark,
+Set `browserView: "pretty-markdown"` to give browser visits to `.md` URLs a dark,
 centered, monospace viewer. Markdown syntax stays visible, links become clickable,
 and simple pipe tables render as tables. The viewer uses inline CSS and no JavaScript,
 external fonts, or other assets. Embedded HTML is displayed as text.
@@ -197,7 +197,7 @@ For static Vercel or Netlify builds, add this to `agent-readable.json`:
 {
   "site": "https://example.com",
   "input": "out",
-  "browserView": "cool-markdown"
+  "browserView": "pretty-markdown"
 }
 ```
 
@@ -205,12 +205,12 @@ For runtime handlers (including Node), pass the same option:
 
 ```js
 const handler = createMarkdownHandler({
-  browserView: 'cool-markdown',
+  browserView: 'pretty-markdown',
   resolve: ({ pathname }) => getMarkdown(pathname),
 });
 ```
 
-With Next.js, put `browserView: 'cool-markdown'` in `markdown.route({ resolve, ... })`,
+With Next.js, put `browserView: 'pretty-markdown'` in `markdown.route({ resolve, ... })`,
 not `defineNextMarkdown()`.
 
 The default is `false`. Requests explicitly accepting `text/html` get the viewer;

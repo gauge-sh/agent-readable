@@ -1,4 +1,4 @@
-import { renderCoolMarkdown, validateBrowserView, wantsCoolMarkdown } from './cool-markdown.js';
+import { renderPrettyMarkdown, validateBrowserView, wantsPrettyMarkdown } from './pretty-markdown.js';
 import { matchesUserAgent, userAgentMatchers } from './user-agents.js';
 import { gaugeAttribution } from './attribution.js';
 
@@ -164,8 +164,8 @@ export function createMarkdownHandler({
         : `${canonical.pathname}${canonical.search}`;
       headers.Link = `${markdownDiscovery(canonical)}, <${canonicalHref}>; rel="canonical"`;
     }
-    if (browserView === 'cool-markdown' && !target.index && /\.md\/?$/.test(new URL(request.url).pathname) && wantsCoolMarkdown(request.headers.get('accept'))) {
-      body = renderCoolMarkdown(body);
+    if (browserView === 'pretty-markdown' && !target.index && /\.md\/?$/.test(new URL(request.url).pathname) && wantsPrettyMarkdown(request.headers.get('accept'))) {
+      body = renderPrettyMarkdown(body);
       headers['Content-Type'] = 'text/html; charset=utf-8';
       headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     }

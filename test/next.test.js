@@ -300,10 +300,10 @@ test('createNextMarkdownTester runs proxy and route using Next.js middleware hea
   assert.equal(redirectRes.headers.get('location'), '/sign-in');
 });
 
-test('Next cool-markdown option survives proxy rewrites with query context and HEAD', async () => {
+test('Next pretty-markdown option survives proxy rewrites with query context and HEAD', async () => {
   const markdown = defineNextMarkdown();
   const handle = markdown.route({
-    browserView: 'cool-markdown',
+    browserView: 'pretty-markdown',
     resolve: ({ searchParams }) => `# ${searchParams.get('plan')}`,
   });
   for (const method of ['GET', 'HEAD']) {

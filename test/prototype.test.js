@@ -649,11 +649,11 @@ test('checkLocal and check --header verify local artifacts and protected origins
 });
 
 
-test('cool-markdown static Vercel build serves browser HTML and retains raw Markdown', async t => {
+test('pretty-markdown static Vercel build serves browser HTML and retains raw Markdown', async t => {
   const cwd = await fixture(t);
   const configFile = path.join(cwd, 'agent-readable.json');
   const config = JSON.parse(await readFile(configFile, 'utf8'));
-  await writeFile(configFile, JSON.stringify({ ...config, browserView: 'cool-markdown' }));
+  await writeFile(configFile, JSON.stringify({ ...config, browserView: 'pretty-markdown' }));
   await build(cwd);
   const site = await serveArtifact(t, cwd);
   for (const suffix of ['/index.md', '/docs.md']) {
