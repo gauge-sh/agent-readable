@@ -1,5 +1,5 @@
 // This factory is embedded in the generated edge function; keep it self-contained.
-export function createNetlifyHandler(pages, patterns, excludedPatterns, rejection, prefersMarkdown, llms) {
+export function createNetlifyHandler(pages, patterns, excludedPatterns, rejection, prefersMarkdown, llms, browserAcceptPattern) {
   const byRoute = new Map(pages.map(page => [page.route, page]));
   const byMarkdown = new Map(pages.map(page => [page.markdown, page]));
   const agents = patterns.map(([source, flags]) => new RegExp(source, flags));
@@ -27,15 +27,21 @@ export function createNetlifyHandler(pages, patterns, excludedPatterns, rejectio
       destination.search = url.search;
       response = await fetch(destination, { method: request.method, redirect: 'manual', headers: { Accept: 'text/markdown' } });
     }
+    const viewer = direct && browserAcceptPattern && new RegExp(browserAcceptPattern).test(accept);
+    if (viewer) {
+      await response.body?.cancel();
+      const destination = new URL(`/_agent-readable/pretty-markdown${directPage.markdown}.html`, url);
+      response = await fetch(destination, { method: request.method, redirect: 'manual', headers: { Accept: 'text/html' } });
+    }
     const headers = new Headers(response.headers);
     const vary = new Set((headers.get('vary') || '').split(',').map(v => v.trim()).filter(Boolean));
     vary.add('Accept');
     if (agents.length) vary.add('User-Agent');
     headers.set('Vary', [...vary].join(', '));
     // Netlify's CDN must not reuse one negotiated representation for another.
-    if (alternate) headers.set('Cache-Control', 'private, no-store');
+    if (alternate || (direct && browserAcceptPattern)) headers.set('Cache-Control', 'private, no-store');
     if ((direct || negotiated) && response.ok) {
-      headers.set('Content-Type', 'text/markdown; charset=utf-8');
+      headers.set('Content-Type', viewer ? 'text/html; charset=utf-8' : 'text/markdown; charset=utf-8');
       headers.set('X-Content-Type-Options', 'nosniff');
       const page = directPage || routePage;
       const canonical = page.canonical || new URL(page.route, url.origin).href;

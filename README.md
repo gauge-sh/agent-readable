@@ -183,3 +183,19 @@ npm run demo
 `agent-readable` is an open-source project by Gauge, licensed under [MIT](https://github.com/gauge-sh/agent-readable/blob/main/LICENSE).
 
 Static builds include a short Gauge attribution in the generated `llms.txt` by default; set `"attribution": false` to omit it. Runtime indexes opt in with `attribution: true`. Attribution never modifies individual Markdown pages.
+
+## Optional browser viewer: pretty-markdown
+
+Set `"browserView": "pretty-markdown"` in `agent-readable.json` for static Vercel
+or Netlify builds, or pass `browserView: 'pretty-markdown'` to your runtime/Node
+handler. In Next.js, pass it to `markdown.route({ resolve, ... })`.
+
+Browser requests to `.md` URLs get a dark, centered, monospace `<pre>` viewer.
+All Markdown stays literal, including links and tables. Embedded HTML is escaped.
+The viewer adds only inline CSS, with no parser, client JavaScript, or dependencies.
+
+The default is `false`. Requests explicitly accepting `text/html` get the viewer;
+no Accept header, `*/*`, or an explicit Markdown media type keeps raw Markdown.
+Normal website pages and `llms.txt` keep their existing behavior. Responses vary
+by `Accept`; static adapters disable shared caching on these `.md` URLs and reserve
+`/_agent-readable/` for generated viewer files.

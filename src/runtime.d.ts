@@ -44,6 +44,8 @@ export type MarkdownNotFound =
   | ((context: MarkdownContext) => string | Promise<string>);
 
 export interface MarkdownHandlerOptions extends MarkdownHeaderOptions {
+  /** Opt-in styled HTML for browser requests to .md URLs; raw Markdown otherwise. */
+  browserView?: false | 'pretty-markdown';
   resolve: MarkdownResolver;
   index?: MarkdownResolver | false;
   attribution?: boolean;

@@ -11,6 +11,8 @@ export {
 export type * from './runtime.js';
 
 export interface AgentReadableConfig {
+  /** Opt-in styled HTML for browser requests to .md URLs; raw Markdown otherwise. */
+  browserView?: false | 'pretty-markdown';
   target?: 'vercel' | 'netlify';
   site: string;
   input: string;
@@ -68,6 +70,8 @@ export interface VercelRoute {
 }
 
 export interface RoutesForOptions {
+  /** Opt-in styled HTML for browser requests to .md URLs; raw Markdown otherwise. */
+  browserView?: false | 'pretty-markdown';
   site?: string;
   userAgents?: UserAgentsOption;
   exclude?: readonly string[];

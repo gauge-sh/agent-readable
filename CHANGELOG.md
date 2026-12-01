@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in `browserView: "pretty-markdown"` for runtime, Next.js, Vercel, and Netlify: a minimal styled-text browser viewer, while preserving raw Markdown for agent requests.
+
 ## 0.4.1
 
 Send canonical `Link` headers on Markdown responses across runtime, Next.js, Vercel static, and Netlify static adapters so search engines consolidate indexing signals onto the HTML URL.

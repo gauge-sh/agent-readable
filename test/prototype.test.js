@@ -647,3 +647,29 @@ test('checkLocal and check --header verify local artifacts and protected origins
   const { stdout: cliProtected } = await promisify(execFile)(process.execPath, [cli, 'check', protectedUrl, '--path', '/docs/', '--header', 'x-vercel-protection-bypass: secret-token', '--json']);
   assert.equal(JSON.parse(cliProtected).ok, true);
 });
+
+
+test('pretty-markdown static Vercel build serves browser HTML and retains raw Markdown', async t => {
+  const cwd = await fixture(t);
+  const configFile = path.join(cwd, 'agent-readable.json');
+  const config = JSON.parse(await readFile(configFile, 'utf8'));
+  await writeFile(configFile, JSON.stringify({ ...config, browserView: 'pretty-markdown' }));
+  await build(cwd);
+  const site = await serveArtifact(t, cwd);
+  for (const suffix of ['/index.md', '/docs.md']) {
+    const raw = await (await fetch(site + suffix)).text();
+    const html = await fetch(site + suffix, { headers: { Accept: 'text/html' } });
+    assert.match(html.headers.get('content-type'), /text\/html/);
+    assert.match(html.headers.get('vary'), /Accept/);
+    assert.equal(html.headers.get('cache-control'), 'private, no-store');
+    assert.match(await html.text(), /<!doctype html>/);
+    const explicit = await fetch(site + suffix, { headers: { Accept: 'text/markdown,text/html' } });
+    assert.equal(await explicit.text(), raw);
+    const head = await fetch(site + suffix, { method: 'HEAD', headers: { Accept: 'text/html' } });
+    assert.match(head.headers.get('content-type'), /text\/html/);
+    assert.equal(await head.text(), '');
+  }
+  assert.equal((await check(site, ['/','/docs'])).ok, true);
+  await writeFile(configFile, JSON.stringify({ ...config, browserView: 'invalid' }));
+  await assert.rejects(build(cwd), /browserView/);
+});

@@ -99,3 +99,34 @@ test('local checker explains missing static artifacts to runtime app users', asy
   await assert.rejects(checkLocal(cwd), /running server URL/);
   await assert.rejects(checkLocal(cwd, { target: 'netlify' }), /running server URL/);
 });
+
+
+test('pretty-markdown Netlify generated edge serves viewer only on browser .md requests', async t => {
+  const cwd = await fixture(t);
+  const configFile = path.join(cwd, 'agent-readable.json');
+  const config = JSON.parse(await readFile(configFile, 'utf8'));
+  await writeFile(configFile, JSON.stringify({ ...config, browserView: 'pretty-markdown' }));
+  await build(cwd, { target: 'netlify' });
+  const source = await readFile(path.join(cwd, '.netlify/v1/edge-functions/agent-readable.js'), 'utf8');
+  const { default: handler } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url.pathname);
+    const body = await readFile(path.join(cwd, '.netlify/agent-readable/output/static', url.pathname), 'utf8');
+    return new Response(options.method === 'HEAD' ? null : body);
+  });
+  const next = async () => new Response('# Docs');
+  const req = (accept, method = 'GET') => new Request('https://example.com/docs.md', { headers: { accept }, method });
+  const html = await handler(req('text/html'), { next });
+  assert.match(html.headers.get('content-type'), /text\/html/);
+  assert.match(await html.text(), /<!doctype html>/);
+  assert.deepEqual(calls, ['/_agent-readable/pretty-markdown/docs.md.html']);
+  assert.equal(html.headers.get('cache-control'), 'private, no-store');
+  assert.match(html.headers.get('vary'), /Accept/);
+  const raw = await handler(req('text/markdown,text/html'), { next });
+  assert.equal(await raw.text(), '# Docs');
+  assert.equal(calls.length, 1);
+  const head = await handler(req('text/html', 'HEAD'), { next });
+  assert.equal(await head.text(), '');
+  assert.match(head.headers.get('content-type'), /text\/html/);
+});
