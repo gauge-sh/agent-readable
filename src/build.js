@@ -122,11 +122,26 @@ export function routesFor(pages, htmlPages = pages, { site, userAgents = false, 
 
   const routes = [...redirects];
   if (normalizedAsk) {
-    routes.push({
-      src: `^${escapeRegex(normalizedAsk.path)}/?$`,
-      methods: ['GET', 'POST', 'HEAD'],
-      dest: normalizedAsk.endpoint,
-    });
+    const askSrc = `^${escapeRegex(normalizedAsk.path)}/?$`;
+    const askMethodHeaders = { Allow: 'GET, POST, HEAD, OPTIONS', 'Cache-Control': 'no-store' };
+    routes.push(
+      {
+        src: askSrc,
+        methods: ['GET', 'POST', 'HEAD'],
+        dest: normalizedAsk.endpoint,
+      },
+      {
+        src: askSrc,
+        methods: ['OPTIONS'],
+        status: 204,
+        headers: askMethodHeaders,
+      },
+      {
+        src: askSrc,
+        status: 405,
+        headers: askMethodHeaders,
+      },
+    );
   }
   routes.push(...headers);
   const pushNegotiation = (src, dest, link, canonical) => {

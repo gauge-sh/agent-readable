@@ -725,6 +725,34 @@ test('static Vercel build supports ask rewrite ordering, llms/llms-full injectio
     methods: ['GET', 'POST', 'HEAD'],
     dest: 'https://ask.example.com/ask',
   });
+  assert.deepEqual(routes[askIdx + 1], {
+    src: '^/ask/?$',
+    methods: ['OPTIONS'],
+    status: 204,
+    headers: { Allow: 'GET, POST, HEAD, OPTIONS', 'Cache-Control': 'no-store' },
+  });
+  assert.deepEqual(routes[askIdx + 2], {
+    src: '^/ask/?$',
+    status: 405,
+    headers: { Allow: 'GET, POST, HEAD, OPTIONS', 'Cache-Control': 'no-store' },
+  });
+  assert.ok(headerIdx > askIdx + 2, 'ask method guards must come before vercel.json headers');
+  assert.ok(trailingSlashIdx > askIdx + 2, 'ask method guards must come before trailingSlash 308 redirect');
+
+  // Verify OPTIONS (204) and non-allowed methods (405) on /ask and /ask/ beat trailingSlash: true redirects.
+  const siteWithAsk = await serveArtifact(t, cwd);
+  for (const askPath of ['/ask', '/ask/']) {
+    const optsRes = await fetch(`${siteWithAsk}${askPath}`, { method: 'OPTIONS', redirect: 'manual' });
+    assert.equal(optsRes.status, 204, `OPTIONS ${askPath}`);
+    assert.equal(optsRes.headers.get('allow'), 'GET, POST, HEAD, OPTIONS');
+    assert.equal(optsRes.headers.get('cache-control'), 'no-store');
+    for (const method of ['DELETE', 'PUT']) {
+      const denied = await fetch(`${siteWithAsk}${askPath}`, { method, redirect: 'manual' });
+      assert.equal(denied.status, 405, `${method} ${askPath}`);
+      assert.equal(denied.headers.get('allow'), 'GET, POST, HEAD, OPTIONS');
+      assert.equal(denied.headers.get('cache-control'), 'no-store');
+    }
+  }
   // nonRootPagePattern auto-excludes /ask.
   const nonRootPattern = new RegExp(routes[negotiationIdx].src);
   assert.equal(nonRootPattern.test('/ask'), false);
