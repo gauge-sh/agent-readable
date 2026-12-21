@@ -49,7 +49,20 @@ same `match`, `exclude`, `userAgents`, `index`, and internal `route` path:
 
 - **`match(pathname)`**: Optional predicate receiving the normalized page pathname (without `.md` or trailing slash). Only matched pages are rewritten for Markdown or receive HTML `Link`/`Vary` headers. Unmatched pages continue to your app as HTML—even when `userAgents` is enabled.
 - **`index`**: Defaults to `false`, leaving any existing `public/llms.txt` or App Router `app/llms.txt/route.ts` untouched. Set `index: true` to handle `/llms.txt` and `/lm.txt` in `route({ resolve, index })`. `route()` throws immediately if `index: true` lacks an `index` callback or if `index: false` receives one.
-- **`exclude`**: Prefixes delegated to your app; defaults to `['/api', '/_next']`. The internal Markdown route is always excluded automatically.
+- **`exclude`**: Prefixes delegated to your app; defaults to `['/api', '/_next']`. The internal Markdown route and `ask.path` (when configured) are always excluded automatically.
+- **`ask`**: Optional `{ endpoint, path?, discovery? }` object to expose an NLWeb `/ask` endpoint on your site's origin and inject Ask discovery into Markdown responses. Configure it once in `defineNextMarkdown()` so proxy and route stay aligned.
+
+### Optional `/ask` routing and Markdown headers/footers
+
+When `ask` is configured in `defineNextMarkdown({ ask: { endpoint: 'https://ask.example.com/ask' } })`:
+
+- **Standalone `proxy.ts`:** `markdown.proxy(NextResponse)` automatically proxies `GET`, `POST`, `HEAD`, and `OPTIONS` requests for `/ask` and `/ask/` directly to the upstream endpoint (stripping `Cookie`/`Authorization` and streaming SSE/Markdown/JSON). `markdown.rewrite()` stays synchronous when `ask` is unset.
+- **Composed proxy:** call `const askResponse = await markdown.handleAsk(request); if (askResponse) return askResponse;` before `markdown.rewrite(NextResponse, request)`.
+- **Optional Node.js route (`app/ask/route.ts`):** export `GET`, `POST`, `HEAD`, and `OPTIONS` from `markdown.askRoute()` (and exclude `/ask` from your proxy `matcher` so requests reach the Node.js route).
+- **Trailing-slash `POST` caveat:** Next.js issues a `308` redirect between `/ask/` and `/ask` before running middleware or route handlers unless `skipTrailingSlashRedirect: true` is set in `next.config.js`. Enable `skipTrailingSlashRedirect: true` if you need both `/ask` and `/ask/` to accept `POST` without redirecting.
+- **Site-wide Markdown headers/footers:** pass `markdownHeader` and/or `markdownFooter` (plain Markdown strings) to `markdown.route({ resolve, origin, markdownHeader, markdownFooter })`.
+
+See the [Ask & Markdown injection guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md) for the full configuration reference and a 1-line `curl` smoke test.
 
 ## 2. Connect Next.js proxy and route
 

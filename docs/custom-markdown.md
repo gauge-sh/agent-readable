@@ -68,6 +68,11 @@ Use `"/"` as the mapping key to override homepage Markdown at `/index.md`.
   `.vercel`. Missing files, symlinks, and full HTML documents are rejected.
 - The text is copied without added frontmatter, link rewriting, or HTML extraction.
   Write links that will work at the served URL; absolute URLs are easiest to reuse.
+  When `markdownHeader`, `markdownFooter`, or `ask` discovery is configured, static
+  builds inject those blocks below YAML frontmatter on custom `.md` pages by default
+  (with deduplication so existing headers, footers, or Ask URLs are not repeated).
+  Set `"injectCustomMarkdown": false` in `agent-readable.json` to keep custom `.md`
+  files strictly verbatim.
 - To preserve an existing exported Markdown file, map it explicitly, for example
   `"/pricing": "out/pricing.md"`. Unmapped output collisions fail the build.
 

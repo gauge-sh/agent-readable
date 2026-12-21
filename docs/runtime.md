@@ -103,6 +103,11 @@ createMarkdownHandler({
 | `exclude` | URL prefixes delegated to the app; defaults to `['/api', '/_next']`. Supplying a list replaces those defaults |
 | `userAgents` | Defaults to `false`; `true` matches Mintlify agent/AI-crawler patterns plus `curl/`, an object `{ defaults?, include?, exclude? }` customizes the defaults, or an array of literal substring tokens replaces them |
 | `origin` | Required by the Node adapter; optional in `createMarkdownHandler` / `defineNextMarkdown().route()` to emit absolute canonical `Link` URLs (otherwise root-relative paths are used) |
+| `ask` | Optional `{ endpoint, path?, discovery? }` object to proxy `/ask` and `/ask/` (GET, POST, HEAD, OPTIONS, SSE) ahead of GET/HEAD negotiation, strip visitor credentials, and inject Ask discovery into Markdown responses |
+| `markdownHeader` | Optional plain Markdown string prepended below YAML frontmatter on Markdown responses |
+| `markdownFooter` | Optional plain Markdown string appended at the end of Markdown responses |
+
+When `ask` is enabled on the Node adapter, `POST` request bodies stream via `Readable.toWeb` (`duplex: 'half'`) and responses stream via `Readable.fromWeb` with `res.flushHeaders()` so Server-Sent Events (SSE) flush chunk-by-chunk. See the [Ask & Markdown injection guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md) for details and `createAskProxy` / `injectMarkdown` exports.
 
 For `/pricing.md?plan=annual`, the resolver receives `pathname: '/pricing'` and
 `searchParams.get('plan') === 'annual'`. The `request` includes incoming headers

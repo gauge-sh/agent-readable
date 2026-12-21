@@ -114,7 +114,14 @@ validation so misspelled options cannot silently change behavior.
   "llms": true,
   "llmsFull": false,
   "attribution": true,
-  "trailingSlash": false
+  "trailingSlash": false,
+  "ask": {
+    "endpoint": "https://ask.example.com/ask",
+    "path": "/ask"
+  },
+  "markdownHeader": "",
+  "markdownFooter": "",
+  "injectCustomMarkdown": true
 }
 ```
 
@@ -130,6 +137,10 @@ validation so misspelled options cannot silently change behavior.
 | `llmsFull` | `false` | Generate a combined `llms-full.txt` containing every eligible page's Markdown |
 | `attribution` | `true` | Add the Gauge attribution to the generated index |
 | `trailingSlash` | `false` | Emit 308 trailing-slash redirects for HTML URLs (or inherit from `vercel.json`) |
+| `ask` | Unset | Route `/ask` (or custom `path`) to an upstream NLWeb endpoint via a native Vercel external rewrite and advertise it in Markdown and generated `llms.txt` (see [Ask guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md)) |
+| `markdownHeader` | Unset | Plain Markdown string prepended below YAML frontmatter on Markdown pages |
+| `markdownFooter` | Unset | Plain Markdown string appended at the end of Markdown pages |
+| `injectCustomMarkdown` | `true` | Whether `markdownHeader`, `markdownFooter`, and Ask discovery also apply to custom `.md` override pages (with deduplication) |
 
 Scripts, styles, navigation within the selected content, hidden elements,
 `data-agent-hidden`, and `data-agent-readable="exclude"` elements are removed during
