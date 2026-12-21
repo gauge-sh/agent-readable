@@ -1,13 +1,16 @@
 // This factory is embedded in the generated edge function; keep it self-contained.
-export function createNetlifyHandler(pages, patterns, excludedPatterns, rejection, prefersMarkdown, llms, browserAcceptPattern) {
+export function createNetlifyHandler(pages, patterns, excludedPatterns, rejection, prefersMarkdown, llms, browserAcceptPattern, ask, proxyAskRequest) {
   const byRoute = new Map(pages.map(page => [page.route, page]));
   const byMarkdown = new Map(pages.map(page => [page.markdown, page]));
   const agents = patterns.map(([source, flags]) => new RegExp(source, flags));
   const excludedAgents = (excludedPatterns || []).map(([source, flags]) => new RegExp(source, flags));
   const rejects = new RegExp(rejection);
   return async function handler(request, context) {
-    if (!['GET', 'HEAD'].includes(request.method)) return;
     const url = new URL(request.url);
+    if (ask && proxyAskRequest && (url.pathname === ask.path || url.pathname === `${ask.path}/`)) {
+      return proxyAskRequest(request, ask);
+    }
+    if (!['GET', 'HEAD'].includes(request.method)) return;
     const route = url.pathname.replace(/\/+$/, '') || '/';
     const routePage = byRoute.get(route);
     const directPage = byMarkdown.get(url.pathname);

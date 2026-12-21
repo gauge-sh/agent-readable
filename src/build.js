@@ -5,6 +5,8 @@ import { readFile, writeFile, mkdir, readdir, cp, access, rename, rm } from 'nod
 import path from 'node:path';
 import { load } from 'cheerio';
 import { convert, addDiscovery, stripAgentOnly, markdownPath } from './content.js';
+import { validateAskConfig, formatAskLlmsSection } from './ask.js';
+import { injectMarkdown } from './markdown-inject.js';
 
 import { validateConfig, rejectSymlinks } from './config.js';
 import { validateVercel, compileVercelRoutes } from './vercel.js';
@@ -29,13 +31,51 @@ async function walk(dir, base = '') {
   return result.sort();
 }
 
-export async function init(cwd, site, input = 'out') {
+export async function init(cwd, site, input = 'out', { askEndpoint, askPath } = {}) {
   const url = new URL(site);
   if (!['https:', 'http:'].includes(url.protocol) || url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new Error('--site must be an HTTP(S) origin, e.g. https://example.com');
+  if (askPath !== undefined && askEndpoint === undefined) throw new Error('--ask-path requires --ask-endpoint <url>.');
   const config = { site: url.origin, input, contentSelector: 'main, article, [role="main"]', exclude: ['/preview', '/admin', '/api'], llms: true };
+  if (askEndpoint !== undefined) {
+    const normalizedAsk = validateAskConfig({ endpoint: askEndpoint, ...(askPath !== undefined ? { path: askPath } : {}) });
+    config.ask = { endpoint: normalizedAsk.endpoint, ...(askPath !== undefined ? { path: normalizedAsk.path } : {}) };
+  }
   validateConfig(config, cwd);
   await writeFile(path.join(cwd, configName), `${JSON.stringify(config, null, 2)}\n`, { flag: 'wx' });
   return config;
+}
+
+export async function setupAsk(cwd, { endpoint, path: askPath } = {}) {
+  if (typeof endpoint !== 'string' || !endpoint.trim()) {
+    throw new Error('setup-ask requires --endpoint <url> (e.g. agent-readable setup-ask --endpoint https://ask.example.com/ask).');
+  }
+  cwd = path.resolve(cwd);
+  const configFile = path.join(cwd, configName);
+  await rejectSymlinks(cwd, configFile);
+  let config;
+  try {
+    config = JSON.parse(await readFile(configFile, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error(`agent-readable.json not found in ${cwd}. Run agent-readable init --site https://example.com first.`);
+    throw error;
+  }
+  const previousAsk = config.ask && typeof config.ask === 'object' && !Array.isArray(config.ask) ? config.ask : {};
+  const nextPath = askPath !== undefined ? askPath : previousAsk.path;
+  const candidateAsk = {
+    ...previousAsk,
+    endpoint,
+    ...(nextPath !== undefined ? { path: nextPath } : {}),
+  };
+  const normalizedAsk = validateAskConfig(candidateAsk);
+  const askConfig = {
+    endpoint: normalizedAsk.endpoint,
+    ...(askPath !== undefined || (previousAsk.path !== undefined && normalizedAsk.path !== '/ask') ? { path: normalizedAsk.path } : {}),
+    ...(previousAsk.discovery !== undefined ? { discovery: previousAsk.discovery } : {}),
+  };
+  const updated = { ...config, ask: askConfig };
+  validateConfig(updated, cwd);
+  await writeFile(configFile, `${JSON.stringify(updated, null, 2)}\n`);
+  return updated;
 }
 
 function nonRootPagePattern(pages, htmlPages, exclude = []) {
@@ -59,8 +99,9 @@ function nonRootPagePattern(pages, htmlPages, exclude = []) {
   return pattern;
 }
 
-export function routesFor(pages, htmlPages = pages, { site, userAgents = false, exclude = [], trailingSlash = false, redirects = [], headers = [], llms = false, llmsFull = false, browserView = false } = {}) {
+export function routesFor(pages, htmlPages = pages, { site, userAgents = false, exclude = [], trailingSlash = false, redirects = [], headers = [], llms = false, llmsFull = false, browserView = false, ask } = {}) {
   validateBrowserView(browserView);
+  const normalizedAsk = validateAskConfig(ask);
   // Vercel header conditions take regex source without flags. The pinned dataset
   // uses ASCII literals and case-neutral character classes. Preserve its escapes.
   // Each category fits in a separate Vercel header condition (4096 characters).
@@ -79,7 +120,15 @@ export function routesFor(pages, htmlPages = pages, { site, userAgents = false, 
   const media = '[tT][eE][xX][tT]/[mM][aA][rR][kK][dD][oO][wW][nN]';
   const acceptValue = `^(?!.*${media}[^,]*;\\s*[qQ]=0(?:\\.0*)?(?:\\s*[,;]|\\s*$))(?:[^,]*,)*\\s*${media}(?:\\s*;[^,]*)?(?:\\s*,.*)?\\s*$`;
 
-  const routes = [...redirects, ...headers];
+  const routes = [...redirects];
+  if (normalizedAsk) {
+    routes.push({
+      src: `^${escapeRegex(normalizedAsk.path)}/?$`,
+      methods: ['GET', 'POST', 'HEAD'],
+      dest: normalizedAsk.endpoint,
+    });
+  }
+  routes.push(...headers);
   const pushNegotiation = (src, dest, link, canonical) => {
     const markdownLink = `${link}${describedBy}, <${canonical}>; rel="canonical"`;
     routes.push({ src, headers: { Vary: vary, Link: `${link}${describedBy}` }, continue: true });
@@ -110,7 +159,8 @@ export function routesFor(pages, htmlPages = pages, { site, userAgents = false, 
     pushNegotiation('^/$', '/index.md', '</index.md>; rel="alternate"; type="text/markdown"', `${canonicalBase}/`);
   }
   if (pages.some(p => p.route !== '/')) {
-    const src = nonRootPagePattern(pages, htmlPages, exclude);
+    const effectiveExclude = normalizedAsk ? [...exclude, normalizedAsk.path] : exclude;
+    const src = nonRootPagePattern(pages, htmlPages, effectiveExclude);
     pushNegotiation(src, '/$1.md', '</$1.md>; rel="alternate"; type="text/markdown"', `${canonicalBase}/$1${trailingSlash ? '/' : ''}`);
   }
 
@@ -165,7 +215,7 @@ export async function build(cwd, { target } = {}) {
   if (target !== undefined) config.target = target;
   target = config.target || 'vercel';
   cwd = path.resolve(cwd);
-  const { site, input, markdown } = validateConfig(config, cwd);
+  const { site, input, markdown, ask, markdownHeader, markdownFooter, injectCustomMarkdown } = validateConfig(config, cwd);
   const output = path.join(cwd, target === 'netlify' ? netlifyOutput : '.vercel/output');
   await rejectSymlinks(cwd, input);
   await rejectSymlinks(cwd, output);
@@ -185,7 +235,7 @@ export async function build(cwd, { target } = {}) {
   const htmlPages = [];
   const skipped = [];
   const skippedHtml = [];
-  const exclusions = [...defaultExclusions, ...(config.exclude || [])];
+  const exclusions = [...defaultExclusions, ...(config.exclude || []), ...(ask ? [ask.path] : [])];
   for (const file of files.filter(f => f.endsWith('.html'))) {
     if (/[?#%\\<>\s]/.test(file)) throw new Error(`HTML filename contains unsupported URL characters: ${file}`);
     const route = file === 'index.html' ? '/' : `/${file.replace(/(?:\/index)?\.html$/, '')}`;
@@ -210,21 +260,25 @@ export async function build(cwd, { target } = {}) {
     const md = markdownPath(route);
     if (pages.some(p => p.markdown === md)) throw new Error(`Markdown URL collision: ${md}`);
     if (files.includes(md.slice(1)) && custom?.path !== path.resolve(input, md.slice(1))) throw new Error(`Existing Markdown would be overwritten: ${md}. Map this page to that existing file in markdown configuration to use it explicitly.`);
-    let title, body;
+    let title, rawBody;
     if (custom) {
       await rejectSymlinks(cwd, custom.path);
-      try { body = await readFile(custom.path, 'utf8'); }
+      try { rawBody = await readFile(custom.path, 'utf8'); }
       catch (error) { throw new Error(`Cannot read Markdown source for ${route}: ${custom.file} (${error.code || error.message})`); }
-      if (!body.trim()) throw new Error(`Markdown source is empty for ${route}: ${custom.file}`);
-      if (/^\s*(?:<!doctype\s+html|<html\b)/i.test(body)) throw new Error(`Markdown source contains an HTML document for ${route}: ${custom.file}`);
+      if (!rawBody.trim()) throw new Error(`Markdown source is empty for ${route}: ${custom.file}`);
+      if (/^\s*(?:<!doctype\s+html|<html\b)/i.test(rawBody)) throw new Error(`Markdown source contains an HTML document for ${route}: ${custom.file}`);
       title = $('title').first().text().trim() || $('h1').first().text().trim() || route;
       usedMarkdown.add(route);
     } else {
       const converted = convert(html, canonical, config.contentSelector, config.excludeSelectors);
       title = converted.title;
-      body = converted.markdown;
+      rawBody = converted.markdown;
     }
-    pages.push({ route, file, markdown: md, canonical, title, body, source: custom ? 'custom' : 'html', ...(custom ? { sourceFile: custom.file } : {}), html: addDiscovery(html, md) });
+    const shouldDecorate = !custom || injectCustomMarkdown;
+    const body = shouldDecorate
+      ? injectMarkdown(rawBody, { header: markdownHeader, footer: markdownFooter, ask, origin: site.origin })
+      : rawBody;
+    pages.push({ route, file, markdown: md, canonical, title, rawBody, body, source: custom ? 'custom' : 'html', ...(custom ? { sourceFile: custom.file } : {}), html: addDiscovery(html, md) });
   }
   for (const route of markdown.keys()) {
     if (!usedMarkdown.has(route)) throw new Error(`Markdown override has no eligible HTML page: ${route}. Check the route, exclusions, and robots metadata.`);
@@ -252,13 +306,16 @@ export async function build(cwd, { target } = {}) {
       await writeFile(path.join(stage, 'static', page.file), page.html);
     }
     const attribution = config.attribution === false ? '' : gaugeAttribution;
+    const includeAskInLlms = Boolean(ask && ask.discovery.llms !== false);
     if (config.llms !== false) {
-      const index = `# ${site.hostname}\n\n## Pages\n\n${pages.map(p => `- [${p.title.replace(/[\[\]\r\n]/g, ' ')}](${new URL(p.markdown, site).href})`).join('\n')}\n`;
+      const askSection = includeAskInLlms ? `${formatAskLlmsSection(ask, site.origin)}\n` : '';
+      const index = `# ${site.hostname}\n\n${askSection}## Pages\n\n${pages.map(p => `- [${p.title.replace(/[\[\]\r\n]/g, ' ')}](${new URL(p.markdown, site).href})`).join('\n')}\n`;
       await writeFile(path.join(stage, 'static/llms.txt'), index + attribution);
     }
     if (config.llmsFull === true) {
-      const fullHeader = `# ${site.hostname}\n\nFull Markdown content for ${site.origin}.`;
-      const sections = pages.map(p => `Source: ${p.canonical}\n\n${p.body.trim()}`);
+      const askFull = includeAskInLlms ? `\n\n${formatAskLlmsSection(ask, site.origin).trimEnd()}` : '';
+      const fullHeader = `# ${site.hostname}\n\nFull Markdown content for ${site.origin}.${askFull}`;
+      const sections = pages.map(p => `Source: ${p.canonical}\n\n${p.rawBody.trim()}`);
       await writeFile(path.join(stage, 'static/llms-full.txt'), `${[fullHeader, ...sections].join('\n\n---\n\n')}\n${attribution}`);
     }
     if (!files.includes('404.html')) await writeFile(path.join(stage, 'static/404.html'), '<!doctype html><title>Not found</title><h1>Not found</h1>');
@@ -268,12 +325,19 @@ export async function build(cwd, { target } = {}) {
       const routes = routesFor(pages, htmlPages, { ...config, trailingSlash, redirects, headers, llms: hasLlms, llmsFull: hasLlmsFull });
       await writeFile(path.join(stage, 'config.json'), `${JSON.stringify({ version: 3, routes }, null, 2)}\n`);
     }
-    const manifest = { version: 1, target, site: site.origin, pages: pages.map(({ body, html, canonical, ...p }) => ({ ...p, bytes: Buffer.byteLength(body) })), skipped };
+    const manifest = {
+      version: 1,
+      target,
+      site: site.origin,
+      ...(ask ? { ask: { path: ask.path, endpoint: ask.endpoint, discovery: ask.discovery } } : {}),
+      pages: pages.map(({ body, rawBody, html, canonical, ...p }) => ({ ...p, bytes: Buffer.byteLength(body) })),
+      skipped,
+    };
     await writeFile(path.join(stage, '.agent-readable'), `${JSON.stringify(manifest, null, 2)}\n`);
     if (await exists(output)) await rm(output, { recursive: true });
     await mkdir(path.dirname(output), { recursive: true });
     await rename(stage, output);
-    if (target === 'netlify') await writeNetlifyEdge(cwd, pages, config, hasLlms);
+    if (target === 'netlify') await writeNetlifyEdge(cwd, pages, config, hasLlms, ask);
     return manifest;
   } finally { await rm(stage, { recursive: true, force: true }); }
 }

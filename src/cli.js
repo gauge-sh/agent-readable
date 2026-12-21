@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { init, build, check, checkLocal, setupVercel, setupNetlify } from './index.js';
+import { init, build, check, checkLocal, setupVercel, setupNetlify, setupAsk } from './index.js';
 
 function parseHeaderFlags(entries = []) {
   const headers = {};
@@ -20,16 +20,35 @@ function parseHeaderFlags(entries = []) {
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     cwd: { type: 'string' }, target: { type: 'string' }, input: { type: 'string' }, 'build-command': { type: 'string' }, site: { type: 'string' }, path: { type: 'string', multiple: true },
+    'ask-endpoint': { type: 'string' }, 'ask-path': { type: 'string' }, endpoint: { type: 'string' },
     manifest: { type: 'string' }, local: { type: 'boolean' }, header: { type: 'string', multiple: true }, 'skip-heading-check': { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   } });
   const cwd = path.resolve(values.cwd || process.cwd());
   const [command, target] = positionals;
   if (values.help || !command) {
-    console.log(`agent-readable\n\n  init --site https://example.com [--input out] [--cwd dir]\n  setup-vercel --build-command "<static site build command>" [--cwd dir]\n  setup-netlify --build-command "<static site build command>" [--cwd dir]\n  build [--target vercel|netlify] [--cwd dir]\n  check https://example.com [--path /docs] [--manifest file] [--header "Name: Value"] [--skip-heading-check] [--json]\n  check --local [--target vercel|netlify] [--cwd dir] [--path /docs] [--skip-heading-check] [--json]\n\nBuild expects a static HTML export, default: out/.\nOutput: .vercel/output (default) or .netlify/agent-readable/output with the Netlify target.\nCheck defaults to /; use --manifest or --local to check every generated page.`);
+    console.log(`agent-readable\n\n  init --site https://example.com [--input out] [--ask-endpoint https://ask.example.com/ask] [--ask-path /ask] [--cwd dir]\n  setup-ask --endpoint https://ask.example.com/ask [--path /ask] [--cwd dir]\n  setup-vercel --build-command "<static site build command>" [--cwd dir]\n  setup-netlify --build-command "<static site build command>" [--cwd dir]\n  build [--target vercel|netlify] [--cwd dir]\n  check https://example.com [--path /docs] [--manifest file] [--header "Name: Value"] [--skip-heading-check] [--json]\n  check --local [--target vercel|netlify] [--cwd dir] [--path /docs] [--skip-heading-check] [--json]\n\nBuild expects a static HTML export, default: out/.\nOutput: .vercel/output (default) or .netlify/agent-readable/output with the Netlify target.\nCheck defaults to /; use --manifest or --local to check every generated page.`);
   } else if (command === 'init') {
     if (!values.site) throw new Error('init requires --site https://example.com');
-    await init(cwd, values.site, values.input);
+    if (values.endpoint !== undefined && values['ask-endpoint'] === undefined) {
+      throw new Error('init uses --ask-endpoint <url> (not --endpoint). Example: agent-readable init --site https://example.com --ask-endpoint https://ask.example.com/ask');
+    }
+    if (values.path?.length && values['ask-path'] === undefined) {
+      throw new Error('init uses --ask-path <path> (not --path). Example: --ask-path /ask');
+    }
+    await init(cwd, values.site, values.input, { askEndpoint: values['ask-endpoint'], askPath: values['ask-path'] });
     console.log('Created agent-readable.json. Build your static site, then run agent-readable build.');
+  } else if (command === 'setup-ask') {
+    if (values['ask-endpoint'] !== undefined && values.endpoint === undefined) {
+      throw new Error('setup-ask uses --endpoint <url> (not --ask-endpoint). Example: agent-readable setup-ask --endpoint https://ask.example.com/ask');
+    }
+    if (values['ask-path'] !== undefined && !values.path?.length) {
+      throw new Error('setup-ask uses --path <path> (not --ask-path). Example: --path /ask');
+    }
+    if (values.path && values.path.length > 1) {
+      throw new Error('setup-ask accepts at most one --path value (e.g. --path /ask).');
+    }
+    const updated = await setupAsk(cwd, { endpoint: values.endpoint, path: values.path?.[0] });
+    console.log(`Configured Ask endpoint in agent-readable.json (${updated.ask.path || '/ask'} -> ${updated.ask.endpoint}). Run agent-readable build to update routes, Markdown pages, and llms.txt.`);
   } else if (command === 'setup-vercel') {
     await setupVercel(cwd, values['build-command']);
     console.log('Configured vercel.json for static Git builds. Commit it with agent-readable.json. The supplied command must produce static HTML and must not run agent-readable itself.');

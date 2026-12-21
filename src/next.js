@@ -1,5 +1,6 @@
 import { userAgentMatchers } from './user-agents.js';
 import { applyMarkdownHeaders, createMarkdownHandler, resolveMarkdownRequest } from './runtime.js';
+import { matchesAskPath, proxyAskRequest, validateAskConfig } from './ask.js';
 
 const targetParam = '__agent_readable';
 const targetHeader = 'x-agent-readable-target';
@@ -54,13 +55,18 @@ export function defineNextMarkdown({
   userAgents = false,
   match,
   index = false,
+  ask,
 } = {}) {
   validateRoute(route);
   if (!Array.isArray(exclude)) throw new TypeError('exclude must be an array of pathname prefixes.');
   if (match !== undefined && typeof match !== 'function') throw new TypeError('match must be a function.');
   if (typeof index !== 'boolean') throw new TypeError('index must be a boolean.');
   userAgentMatchers(userAgents);
-  const exclusions = [...exclude, route];
+  const normalizedAsk = validateAskConfig(ask);
+  if (normalizedAsk && route === normalizedAsk.path) {
+    throw new TypeError(`route (${route}) cannot be the same as ask.path (${normalizedAsk.path}).`);
+  }
+  const exclusions = [...exclude, route, ...(normalizedAsk ? [normalizedAsk.path] : [])];
   const routing = { exclude: exclusions, userAgents, match, index };
 
   /** Rewrite matching Markdown requests to the internal route, or return null for normal app routing. */
@@ -97,12 +103,21 @@ export function defineNextMarkdown({
     return result;
   }
 
+  /** Proxy matching Ask requests in composed middleware/proxy handlers, or return null otherwise. */
+  async function handleAsk(request) {
+    if (!normalizedAsk || !matchesAskPath(new URL(request.url).pathname, normalizedAsk.path)) return null;
+    return proxyAskRequest(request, normalizedAsk);
+  }
+
   /** Standalone Next.js proxy handler when no other middleware needs to compose with it. */
   function proxy(NextResponse) {
     if (typeof NextResponse?.rewrite !== 'function' || typeof NextResponse?.next !== 'function') {
       throw new TypeError('Pass NextResponse from next/server.');
     }
     return function nextMarkdownProxy(request) {
+      if (normalizedAsk && matchesAskPath(new URL(request.url).pathname, normalizedAsk.path)) {
+        return proxyAskRequest(request, normalizedAsk);
+      }
       const rewritten = rewrite(NextResponse, request);
       if (rewritten) return rewritten;
       if (request.headers.has(targetHeader)) {
@@ -117,7 +132,7 @@ export function defineNextMarkdown({
   /** GET/HEAD route handler paired with this routing configuration. */
   function createRoute(options = {}) {
     if (!options || typeof options !== 'object') throw new TypeError('Pass handler options with a resolve function.');
-    for (const key of ['route', 'exclude', 'userAgents', 'match']) {
+    for (const key of ['route', 'exclude', 'userAgents', 'match', 'ask']) {
       if (options[key] !== undefined) {
         throw new TypeError(`Configure ${key} in defineNextMarkdown() instead of route() so proxy and route stay aligned.`);
       }
@@ -134,15 +149,39 @@ export function defineNextMarkdown({
       userAgents,
       match,
       index: index === false ? false : options.index,
+      ...(normalizedAsk ? { ask: normalizedAsk } : {}),
     });
   }
 
+  /** Optional dedicated App Router route handler for Node.js app/ask/route.ts. */
+  function askRoute() {
+    if (!normalizedAsk) {
+      throw new TypeError('Configure ask in defineNextMarkdown() before calling askRoute().');
+    }
+    return function handleAskRoute(request) {
+      return proxyAskRequest(request, normalizedAsk);
+    };
+  }
+
+  const frozenAsk = normalizedAsk
+    ? Object.freeze({ ...normalizedAsk, discovery: Object.freeze({ ...normalizedAsk.discovery }) })
+    : undefined;
+
   return {
-    options: Object.freeze({ route, exclude: Object.freeze([...exclude]), userAgents, match, index }),
+    options: Object.freeze({
+      route,
+      exclude: Object.freeze([...exclude]),
+      userAgents,
+      match,
+      index,
+      ...(frozenAsk ? { ask: frozenAsk } : {}),
+    }),
     rewrite,
     applyHeaders,
+    handleAsk,
     proxy,
     route: createRoute,
+    askRoute,
   };
 }
 

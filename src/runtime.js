@@ -1,6 +1,10 @@
 import { renderPrettyMarkdown, validateBrowserView, wantsPrettyMarkdown } from './pretty-markdown.js';
 import { matchesUserAgent, userAgentMatchers } from './user-agents.js';
 import { gaugeAttribution } from './attribution.js';
+import { createAskProxy, matchesAskPath, proxyAskRequest, validateAskConfig } from './ask.js';
+import { injectMarkdown } from './markdown-inject.js';
+
+export { createAskProxy, injectMarkdown };
 
 // Framework-independent runtime support. Uses only Web Request/Response APIs.
 // Import this subpath in server adapters to avoid the build-time filesystem stack.
@@ -10,6 +14,12 @@ const defaultNotFound = '# Page not found\n';
 const normalizePathname = pathname => pathname.replace(/\/$/, '') || '/';
 const isExcluded = (pathname, exclude) => exclude.some(prefix => pathname === prefix || pathname.startsWith(`${prefix.replace(/\/$/, '')}/`));
 const hasFileExtension = pathname => pathname.split('/').pop().includes('.');
+
+function validateOptionalMarkdown(value, name) {
+  if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
+    throw new TypeError(`${name} must be a nonempty Markdown string.`);
+  }
+}
 
 function validateMatch(match) {
   if (match !== undefined && typeof match !== 'function') throw new TypeError('match must be a function.');
@@ -52,13 +62,15 @@ export function prefersMarkdown(accept = '') {
 }
 
 /** Returns a page target, or null when the request belongs to the existing app. */
-export function resolveMarkdownRequest(request, { exclude = defaultExclude, userAgents = false, match, index = true } = {}) {
+export function resolveMarkdownRequest(request, { exclude = defaultExclude, userAgents = false, match, index = true, ask } = {}) {
   validateMatch(match);
   if (typeof index !== 'boolean') throw new TypeError('index must be a boolean.');
+  const normalizedAsk = validateAskConfig(ask);
+  const exclusions = normalizedAsk ? [...exclude, normalizedAsk.path] : exclude;
   if (!['GET', 'HEAD'].includes(request.method)) return null;
   const url = new URL(request.url);
   const pathname = normalizePathname(url.pathname);
-  if (isExcluded(pathname, exclude)) return null;
+  if (isExcluded(pathname, exclusions)) return null;
   const isIndex = ['/lm.txt', '/llms.txt'].includes(pathname);
   if (isIndex) {
     if (!index) return null;
@@ -82,13 +94,15 @@ export function markdownDiscovery(url) {
 }
 
 /** Merge Vary and alternate Markdown Link discovery headers onto an eligible HTML response. */
-export function applyMarkdownHeaders(request, response, { exclude = defaultExclude, userAgents = false, match } = {}) {
+export function applyMarkdownHeaders(request, response, { exclude = defaultExclude, userAgents = false, match, ask } = {}) {
   validateMatch(match);
+  const normalizedAsk = validateAskConfig(ask);
+  const exclusions = normalizedAsk ? [...exclude, normalizedAsk.path] : exclude;
   const auto = userAgentMatchers(userAgents).length > 0;
   if (!response?.headers || !['GET', 'HEAD'].includes(request.method)) return response;
   const url = new URL(request.url);
   const pathname = normalizePathname(url.pathname);
-  if (isExcluded(pathname, exclude) || hasFileExtension(pathname)) return response;
+  if (isExcluded(pathname, exclusions) || hasFileExtension(pathname)) return response;
   if (match && !match(pathname)) return response;
   const vary = String(response.headers.get('Vary') || '').split(',').map(value => value.trim()).filter(Boolean);
   if (!vary.some(value => ['*', 'accept'].includes(value.toLowerCase()))) vary.push('Accept');
@@ -119,6 +133,9 @@ export function createMarkdownHandler({
   origin,
   cacheControl = 'no-store',
   notFound = defaultNotFound,
+  ask,
+  markdownHeader,
+  markdownFooter,
 } = {}) {
   if (typeof resolve !== 'function') throw new TypeError('resolve must be a Markdown resolver function.');
   if (index !== undefined && index !== false && typeof index !== 'function') throw new TypeError('index must be a function or false.');
@@ -126,12 +143,19 @@ export function createMarkdownHandler({
   validateBrowserView(browserView);
   validateMatch(match);
   const canonicalOrigin = validateOrigin(origin);
+  const normalizedAsk = validateAskConfig(ask);
+  validateOptionalMarkdown(markdownHeader, 'markdownHeader');
+  validateOptionalMarkdown(markdownFooter, 'markdownFooter');
   if (typeof cacheControl !== 'function') validateCacheControl(cacheControl);
   if (typeof notFound !== 'string' && typeof notFound !== 'function') throw new TypeError('notFound must be a string or a function.');
   const vary = userAgentMatchers(userAgents).length ? 'Accept, User-Agent' : 'Accept';
   const serveIndex = index !== false;
+  const effectiveExclude = normalizedAsk ? [...(exclude ?? defaultExclude), normalizedAsk.path] : exclude;
   return async function handleMarkdown(request) {
-    const target = resolveMarkdownRequest(request, { exclude, userAgents, match, index: serveIndex });
+    if (normalizedAsk && matchesAskPath(new URL(request.url).pathname, normalizedAsk.path)) {
+      return proxyAskRequest(request, normalizedAsk);
+    }
+    const target = resolveMarkdownRequest(request, { exclude: effectiveExclude, userAgents, match, index: serveIndex });
     if (!target) return null;
     const context = { ...target, request };
     let body = target.index ? (typeof index === 'function' ? await index(context) : null) : await resolve(context);
@@ -140,7 +164,16 @@ export function createMarkdownHandler({
     if (missing) {
       body = typeof notFound === 'function' ? await notFound(context) : notFound;
       if (typeof body !== 'string') throw new TypeError('notFound must return a string.');
-    } else if (target.index && attribution) body += gaugeAttribution;
+    } else if (target.index && attribution) {
+      body += gaugeAttribution;
+    } else if (!target.index) {
+      body = injectMarkdown(body, {
+        header: markdownHeader,
+        footer: markdownFooter,
+        ask: normalizedAsk,
+        origin: canonicalOrigin,
+      });
+    }
     let resolvedCacheControl = 'no-store';
     if (!missing) {
       if (typeof cacheControl === 'function') {

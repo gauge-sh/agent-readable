@@ -90,3 +90,98 @@ test('Node adapter respects match, index: false, cacheControl, and custom notFou
   assert.equal(await missing.text(), '# Not here\n');
   assert.equal(missing.headers.get('cache-control'), 'no-store');
 });
+
+test('Node adapter streams Ask POST and SSE chunk-by-chunk, strips credentials, and decorates Markdown', async t => {
+  const received = [];
+  let releaseSecond;
+  const secondGate = new Promise(resolve => { releaseSecond = resolve; });
+
+  const upstream = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString('utf8');
+    received.push({ method: req.method, url: req.url, headers: req.headers, body });
+    if (req.url.includes('sse=1')) {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        'Set-Cookie': 'upstream=secret',
+      });
+      res.write('data: event-1\n\n');
+      await secondGate;
+      res.write('data: event-2\n\n');
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'drop=1' });
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ method: req.method, body }));
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => { upstream.closeAllConnections(); upstream.close(); });
+  const endpoint = `http://127.0.0.1:${upstream.address().port}/nlweb`;
+
+  let appPostCount = 0;
+  const handle = createNodeMarkdownHandler({
+    origin: 'http://localhost',
+    ask: { endpoint },
+    markdownHeader: '> Node header',
+    markdownFooter: '> Node footer',
+    resolve: ({ pathname }) => pathname === '/docs' ? '# Docs\n\nContent.\n' : null,
+  }, (req, res) => {
+    if (req.method === 'POST') appPostCount++;
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<html>App</html>');
+  });
+  const server = createServer((req, res) => { handle(req, res).catch(() => { res.writeHead(500); res.end(); }); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // POST /ask with JSON body + SSE streaming receives chunk 1 before chunk 2 is emitted.
+  const sseRes = await fetch(`${base}/ask/?sse=1`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: 'session=secret', Authorization: 'Bearer nope' },
+    body: JSON.stringify({ query: 'how does it work?' }),
+  });
+  assert.equal(sseRes.status, 200);
+  assert.match(sseRes.headers.get('content-type'), /text\/event-stream/);
+  assert.equal(sseRes.headers.get('set-cookie'), null);
+  const reader = sseRes.body.getReader();
+  const decoder = new TextDecoder();
+  const first = await reader.read();
+  assert.equal(first.done, false);
+  assert.match(decoder.decode(first.value), /data: event-1/);
+  releaseSecond();
+  let rest = '';
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    rest += decoder.decode(chunk.value, { stream: true });
+  }
+  assert.match(rest, /data: event-2/);
+  assert.equal(received[0].method, 'POST');
+  assert.equal(received[0].body, JSON.stringify({ query: 'how does it work?' }));
+  assert.equal(received[0].headers.cookie, undefined);
+  assert.equal(received[0].headers.authorization, undefined);
+  assert.equal(appPostCount, 0);
+
+  // GET, HEAD, OPTIONS, and 405 on /ask.
+  const getRes = await fetch(`${base}/ask?query=ping`);
+  assert.deepEqual(await getRes.json(), { method: 'GET', body: '' });
+  const headRes = await fetch(`${base}/ask`, { method: 'HEAD' });
+  assert.equal(headRes.status, 200);
+  assert.equal(await headRes.text(), '');
+  assert.equal((await fetch(`${base}/ask`, { method: 'OPTIONS' })).status, 204);
+  assert.equal((await fetch(`${base}/ask`, { method: 'DELETE' })).status, 405);
+
+  // Non-ask POST still goes directly to downstream app.
+  const appPost = await fetch(`${base}/docs`, { method: 'POST', body: 'ok' });
+  assert.equal(appPost.status, 200);
+  assert.equal(appPostCount, 1);
+
+  // Markdown responses are decorated with header, Ask discovery, and footer.
+  const md = await (await fetch(`${base}/docs.md`)).text();
+  assert.match(md, /^> Node header\n\n> Ask questions about this site.*http:\/\/localhost\/ask.*\n\n# Docs\n\nContent\.\n\n> Node footer\n$/);
+});

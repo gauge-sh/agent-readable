@@ -154,3 +154,49 @@ test('applyMarkdownHeaders merges Vary and Link only for eligible covered respon
   // Null/undefined response passes through safely.
   assert.equal(applyMarkdownHeaders(request('/posts/hello'), null, options), null);
 });
+
+test('runtime handles ask proxy ahead of GET/HEAD, injects Markdown header/footer/Ask, and excludes ask.path', async t => {
+  const seen = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    seen.push({ href: url.href, method: init.method, headers: Object.fromEntries(init.headers.entries()) });
+    return new Response(`proxied:${init.method}`, { status: 200, headers: { 'Content-Type': 'text/markdown', 'Set-Cookie': 'drop=1' } });
+  });
+
+  const ask = { endpoint: 'https://ask.example.com/ask', path: '/ask' };
+  const handle = createMarkdownHandler({
+    origin: 'https://example.com',
+    ask,
+    markdownHeader: '> Runtime header',
+    markdownFooter: '> Runtime footer',
+    resolve: ({ pathname }) => pathname === '/docs' ? '# Docs\n\nBody.\n' : null,
+    index: () => '# Custom index\n',
+  });
+
+  // Ask intercepts POST, GET, HEAD, OPTIONS, and rejects PUT.
+  const post = await handle(new Request('https://example.com/ask?query=hi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: 'a=1', Authorization: 'Bearer x' },
+    body: '{"query":"hi"}',
+  }));
+  assert.equal(post.status, 200);
+  assert.equal(post.headers.get('set-cookie'), null);
+  assert.equal(await post.text(), 'proxied:POST');
+  assert.equal(seen[0].href, 'https://ask.example.com/ask?query=hi');
+  assert.equal(seen[0].headers.cookie, undefined);
+  assert.equal(seen[0].headers.authorization, undefined);
+
+  assert.equal((await handle(new Request('https://example.com/ask/', { method: 'OPTIONS' }))).status, 204);
+  assert.equal((await handle(new Request('https://example.com/ask', { method: 'PUT' }))).status, 405);
+
+  // Markdown page gets header, Ask discovery, and footer; index and 404 stay untouched.
+  const docs = await (await handle(request('/docs.md'))).text();
+  assert.match(docs, /^> Runtime header\n\n> Ask questions about this site.*https:\/\/example\.com\/ask.*\n\n# Docs\n\nBody\.\n\n> Runtime footer\n$/);
+  assert.equal(await (await handle(request('/llms.txt'))).text(), '# Custom index\n');
+  assert.equal(await (await handle(request('/missing.md'))).text(), '# Page not found\n');
+
+  // resolveMarkdownRequest and applyMarkdownHeaders auto-exclude ask.path.
+  assert.equal(resolveMarkdownRequest(request('/ask', 'text/markdown'), { ask }), null);
+  const res = new Response('<html></html>', { status: 200 });
+  applyMarkdownHeaders(request('/ask', 'text/html'), res, { ask });
+  assert.equal(res.headers.get('link'), null);
+});

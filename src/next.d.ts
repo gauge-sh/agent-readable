@@ -1,4 +1,8 @@
 import type {
+  AskConfig,
+  AskDiscoveryConfig,
+  AskDiscoveryOption,
+  AskDiscoveryPlacement,
   MarkdownCacheControl,
   MarkdownContext,
   MarkdownHandlerOptions,
@@ -8,12 +12,18 @@ import type {
   MarkdownResolver,
   MarkdownRoutingOptions,
   MarkdownTarget,
+  NormalizedAskConfig,
+  NormalizedAskDiscovery,
   ResponseLike,
   UserAgentsConfig,
   UserAgentsOption,
 } from './runtime.js';
 
 export type {
+  AskConfig,
+  AskDiscoveryConfig,
+  AskDiscoveryOption,
+  AskDiscoveryPlacement,
   MarkdownCacheControl,
   MarkdownContext,
   MarkdownHandlerOptions,
@@ -23,6 +33,8 @@ export type {
   MarkdownResolver,
   MarkdownRoutingOptions,
   MarkdownTarget,
+  NormalizedAskConfig,
+  NormalizedAskDiscovery,
   ResponseLike,
   UserAgentsConfig,
   UserAgentsOption,
@@ -51,6 +63,8 @@ export interface NextMarkdownRouteOptions {
   origin?: string;
   cacheControl?: MarkdownCacheControl;
   notFound?: MarkdownNotFound;
+  markdownHeader?: string;
+  markdownFooter?: string;
 }
 
 export interface NextMarkdownTesterOptions {
@@ -71,6 +85,7 @@ export interface NextMarkdownConfig {
     userAgents: UserAgentsOption;
     match: MarkdownMatch | undefined;
     index: boolean;
+    ask?: NormalizedAskConfig;
   }>;
   /** Rewrite matching Markdown requests to the internal route, or return null for normal app routing. */
   rewrite<TResponse extends ResponseLike>(
@@ -82,12 +97,16 @@ export interface NextMarkdownConfig {
     request: Request,
     response: TResponse,
   ): TResponse;
+  /** Proxy matching Ask requests in composed middleware/proxy handlers, or return null otherwise. */
+  handleAsk(request: Request): Promise<Response | null>;
   /** Standalone Next.js proxy handler when no other middleware needs to compose with it. */
   proxy<TResponse extends ResponseLike>(
     NextResponse: NextResponseLike<TResponse>,
-  ): (request: Request) => TResponse;
+  ): (request: Request) => TResponse | Promise<Response>;
   /** GET/HEAD route handler paired with this routing configuration. */
   route(options: NextMarkdownRouteOptions): (request: Request) => Promise<Response>;
+  /** Optional dedicated App Router route handler for Node.js app/ask/route.ts. */
+  askRoute(): (request: Request) => Promise<Response>;
 }
 
 /**
