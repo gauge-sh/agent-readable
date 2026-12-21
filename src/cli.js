@@ -80,4 +80,13 @@ try {
     }
     if (!result.ok) process.exitCode = 1;
   } else throw new Error(`Unknown command: ${command}`);
-} catch (error) { console.error(`agent-readable: ${error.message}`); process.exitCode = 1; }
+} catch (error) {
+  let message = error.message;
+  if (error?.code === 'EEXIST' && error.path?.endsWith('agent-readable.json')) {
+    message = 'agent-readable.json already exists. Edit it directly or use agent-readable setup-ask --endpoint <url>.';
+  } else if (error?.code === 'ENOENT' && error.path?.endsWith('agent-readable.json')) {
+    message = 'agent-readable.json not found. Run agent-readable init --site https://example.com first.';
+  }
+  console.error(`agent-readable: ${message}`);
+  process.exitCode = 1;
+}

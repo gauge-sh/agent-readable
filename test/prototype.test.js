@@ -874,6 +874,19 @@ test('non-interactive CLI onboarding flags init --ask-endpoint/--ask-path and se
   assert.equal(orphanPathInit.status, 1);
   assert.match(orphanPathInit.stderr, /--ask-endpoint/);
 
+  // Actionable ENOENT hints before agent-readable.json exists.
+  for (const args of [
+    ['setup-netlify', '--cwd', cwd, '--build-command', 'npm run build'],
+    ['setup-vercel', '--cwd', cwd, '--build-command', 'npm run build'],
+    ['setup-ask', '--cwd', cwd, '--endpoint', 'https://ask.example.com/ask'],
+    ['build', '--cwd', cwd],
+  ]) {
+    const missingCfg = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+    assert.equal(missingCfg.status, 1, args.join(' '));
+    assert.match(missingCfg.stderr, /agent-readable\.json not found.*agent-readable init/, args.join(' '));
+    assert.doesNotMatch(missingCfg.stderr, /ENOENT/, args.join(' '));
+  }
+
   // Non-interactive init with --ask-endpoint and --ask-path.
   execFileSync(process.execPath, [
     cli, 'init', '--cwd', cwd,
@@ -887,6 +900,12 @@ test('non-interactive CLI onboarding flags init --ask-endpoint/--ask-path and se
     endpoint: 'https://ask.example.com/ask',
     path: '/docs/ask',
   });
+
+  // Actionable EEXIST hint when running init again on an existing project.
+  const duplicateInit = spawnSync(process.execPath, [cli, 'init', '--cwd', cwd, '--site', 'https://example.com'], { encoding: 'utf8' });
+  assert.equal(duplicateInit.status, 1);
+  assert.match(duplicateInit.stderr, /agent-readable\.json already exists.*setup-ask/);
+  assert.doesNotMatch(duplicateInit.stderr, /EEXIST/);
 
   // Self-correcting errors on setup-ask.
   const missingEndpoint = spawnSync(process.execPath, [cli, 'setup-ask', '--cwd', cwd], { encoding: 'utf8' });

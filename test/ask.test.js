@@ -119,6 +119,8 @@ test('createAskProxy strips credentials, preserves GET/POST/HEAD/SSE, handles OP
     res.writeHead(200, {
       'Content-Type': 'text/markdown; charset=utf-8',
       'Set-Cookie': 'session=nope',
+      NEL: '{"report_to":"default"}',
+      'Report-To': '{"group":"default"}',
       'X-Answer': 'ok',
     });
     res.end(req.method === 'HEAD' ? undefined : `# Answer\n\nMethod: ${req.method}\nBody: ${body}\n`);
@@ -163,6 +165,8 @@ test('createAskProxy strips credentials, preserves GET/POST/HEAD/SSE, handles OP
   }));
   assert.equal(getRes.status, 200);
   assert.equal(getRes.headers.get('set-cookie'), null);
+  assert.equal(getRes.headers.get('nel'), null);
+  assert.equal(getRes.headers.get('report-to'), null);
   assert.equal(getRes.headers.get('x-answer'), 'ok');
   assert.match(await getRes.text(), /Method: GET/);
   assert.equal(received[0].url, '/upstream/ask?query=pricing&format=markdown');

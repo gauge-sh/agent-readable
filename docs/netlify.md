@@ -32,7 +32,7 @@ and optional `userAgents`. Explicit `text/markdown;q=0` disables agent detection
 When `ask` is configured (for example via `npx --no-install agent-readable setup-ask --endpoint https://ask.example.com/ask`),
 the same edge function also proxies `GET`, `POST`, `HEAD`, and `OPTIONS` for `/ask` and `/ask/`
 ahead of negotiation and `context.next()`, stripping visitor credentials and streaming Markdown,
-JSON, or SSE responses. See the [Ask guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md).
+JSON, or SSE responses. See the [Ask guide](./ask.md).
 Only generated public pages participate; excluded/noindex pages and assets are left
 alone. Existing redirects run before negotiation. Covered HTML and negotiated responses
 use `private, no-store` to prevent shared-cache representation mixing. Netlify controls

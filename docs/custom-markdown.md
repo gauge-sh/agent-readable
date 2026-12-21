@@ -1,6 +1,6 @@
 # Serve custom Markdown
 
-[Overview](https://github.com/gauge-sh/agent-readable/blob/main/README.md) · [Static sites](https://github.com/gauge-sh/agent-readable/blob/main/docs/static.md) · [Existing servers](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md)
+[Overview](../README.md) · [Static sites](./static.md) · [Existing servers](./runtime.md)
 
 Use custom Markdown when agents need a separately written version of a page:
 product facts, a pricing explanation, API examples, or a concise description of an
@@ -102,11 +102,11 @@ const handleMarkdown = createMarkdownHandler({
 });
 ```
 
-This defines the Markdown handler; it still needs the [server integration](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md).
+This defines the Markdown handler; it still needs the [server integration](./runtime.md).
 Your resolver can load files or CMS records and use query parameters. It must also
 apply any authorization rules. Return `null` or `undefined` for a missing page;
 return a string to serve it verbatim. Returning `null` from the resolver produces
 a Markdown 404; it does not fall back to converting HTML.
 
-Use [verification's runtime checks](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md#runtime-content) when the
+Use [verification's runtime checks](./verification.md#runtime-content) when the
 Markdown intentionally has different headings from the HTML.

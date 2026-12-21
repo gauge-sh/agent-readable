@@ -1,6 +1,6 @@
 # Next.js integration
 
-[Overview](https://github.com/gauge-sh/agent-readable/blob/main/README.md) · [Installation](https://github.com/gauge-sh/agent-readable/blob/main/docs/installation.md) · [Verification](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md)
+[Overview](../README.md) · [Installation](./installation.md) · [Verification](./verification.md)
 
 Use the Next.js adapter for App Router applications. Convert existing HTML automatically,
 or supply Markdown from your content source. The adapter handles negotiation, routing,
@@ -31,7 +31,7 @@ examples below do not belong in a Pages Router `pages/api` directory.
 
 ## 1. Define shared routing config
 
-[Install agent-readable as a production dependency](https://github.com/gauge-sh/agent-readable/blob/main/docs/installation.md).
+[Install agent-readable as a production dependency](./installation.md).
 Create a lightweight `lib/markdown-config.ts` with **routing options only** (no database, CMS, or filesystem imports, so `proxy.ts` stays lightweight and Edge-safe):
 
 ```ts
@@ -59,10 +59,14 @@ When `ask` is configured in `defineNextMarkdown({ ask: { endpoint: 'https://ask.
 - **Standalone `proxy.ts`:** `markdown.proxy(NextResponse)` automatically proxies `GET`, `POST`, `HEAD`, and `OPTIONS` requests for `/ask` and `/ask/` directly to the upstream endpoint (stripping `Cookie`/`Authorization` and streaming SSE/Markdown/JSON). `markdown.rewrite()` stays synchronous when `ask` is unset.
 - **Composed proxy:** call `const askResponse = await markdown.handleAsk(request); if (askResponse) return askResponse;` before `markdown.rewrite(NextResponse, request)`.
 - **Optional Node.js route (`app/ask/route.ts`):** export `GET`, `POST`, `HEAD`, and `OPTIONS` from `markdown.askRoute()` (and exclude `/ask` from your proxy `matcher` so requests reach the Node.js route).
-- **Trailing-slash `POST` caveat:** Next.js issues a `308` redirect between `/ask/` and `/ask` before running middleware or route handlers unless `skipTrailingSlashRedirect: true` is set in `next.config.js`. Enable `skipTrailingSlashRedirect: true` if you need both `/ask` and `/ask/` to accept `POST` without redirecting.
+- **`trailingSlash: true` & `skipTrailingSlashRedirect: true`:** Next.js issues a `308` trailing-slash redirect before running middleware or route handlers unless `skipTrailingSlashRedirect: true` is set in `next.config.js`:
+  - With `trailingSlash: false` (default), `POST /ask/` redirects with `308` unless `skipTrailingSlashRedirect: true` is set.
+  - With `trailingSlash: true`, **all** bare `/ask` methods (`GET`, `POST`, `OPTIONS`, `DELETE`, SSE) redirect with `308` to `/ask/`, **and** internal Markdown rewrites to `/api/markdown?__agent_readable=...` also trigger a public `308` redirect to `/api/markdown/?__agent_readable=...` unless `skipTrailingSlashRedirect: true` is enabled.
+  - Because `skipTrailingSlashRedirect: true` disables Next.js's built-in trailing-slash redirect **site-wide**, handle canonical HTML trailing-slash redirects in `proxy.ts` if your app depends on them.
+- **Runtime `llms.txt` (`index: true`):** runtime `index()` callbacks are served verbatim and do not inject `## Ask` automatically. Include `## Ask` manually inside your `index()` return value (see [Ask guide](./ask.md#markdown-injection-and-llmstxt-behavior)).
 - **Site-wide Markdown headers/footers:** pass `markdownHeader` and/or `markdownFooter` (plain Markdown strings) to `markdown.route({ resolve, origin, markdownHeader, markdownFooter })`.
 
-See the [Ask & Markdown injection guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md) for the full configuration reference and a 1-line `curl` smoke test.
+See the [Ask & Markdown injection guide](./ask.md) for the full configuration reference and a 1-line `curl` smoke test.
 
 ## 2. Connect Next.js proxy and route
 
@@ -92,6 +96,9 @@ import { NextResponse } from 'next/server';
 import { markdown } from './lib/markdown-config';
 
 export default clerkMiddleware(async (auth, request) => {
+  const askResponse = await markdown.handleAsk(request);
+  if (askResponse) return askResponse;
+
   const rewritten = markdown.rewrite(NextResponse, request);
   if (rewritten) return rewritten;
 
@@ -101,7 +108,8 @@ export default clerkMiddleware(async (auth, request) => {
 });
 ```
 
-`markdown.rewrite` returns a `NextResponse.rewrite(...)` for Markdown requests and
+`markdown.handleAsk` proxies matching `/ask` requests when `ask` is configured and
+returns `null` otherwise. `markdown.rewrite` returns a `NextResponse.rewrite(...)` for Markdown requests and
 `null` for everything else. `markdown.applyHeaders` merges `Vary` and alternate
 `Link` discovery headers only for covered HTML pages (skipping `Link` on redirects
 and error responses).
@@ -116,9 +124,15 @@ import { createHtmlMarkdownResolver } from 'agent-readable/html';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+// Set SITE_ORIGIN in both build and runtime environments; createHtmlMarkdownResolver
+// validates origin at module import time during `next build`.
+const origin = process.env.SITE_ORIGIN || 'http://localhost:3000';
+
 export const GET = markdown.route({
+  origin,
   resolve: createHtmlMarkdownResolver({
-    origin: process.env.SITE_ORIGIN!, // trusted origin, e.g. http://localhost:3000
+    origin,
     // contentSelector: 'main',
     // excludeSelectors: ['.decorative-demo'],
   }),
@@ -127,7 +141,11 @@ export const HEAD = GET;
 ```
 
 Set `SITE_ORIGIN` to this deployment's reachable HTTP(S) origin, including the port
-locally. Do not derive it from an untrusted Host header. The helper fetches HTML with
+locally, in both build and runtime environments (or provide a fallback as above so
+`next build` does not fail while collecting route metadata). Passing `origin` to
+**both** `markdown.route({ origin, resolve })` and `createHtmlMarkdownResolver({ origin })`
+ensures canonical `Link` headers and Ask discovery notes emit absolute URLs instead
+of root-relative paths. Do not derive `origin` from an untrusted Host header. The helper fetches HTML with
 Markdown explicitly rejected (preventing recursion), retains query parameters and
 forwards Cookie, Authorization and Accept-Language only to that trusted origin.
 Cross-origin redirects fail. Missing, unauthorized and noindex pages return no Markdown.
@@ -145,7 +163,7 @@ Keep the default Markdown `Cache-Control: no-store` for personalized pages. If y
 supply `fetchHtml(context)` instead of `origin`, return a Web `Response` from your own
 trusted renderer; you own fetching, authorization and redirect handling in that callback.
 You can also supply your own `resolve` function returning a Markdown string or `null`.
-See the [runtime contract](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md#resolver-contract).
+See the [runtime contract](./runtime.md#resolver-contract).
 
 The proxy delegates matching requests to the route. The package carries the
 original pathname and query string together in an internal rewrite parameter and forwarded request header,
@@ -239,7 +257,7 @@ const html = await run('https://example.com/posts/launch', {
 
 ### Verifying the deployed server
 
-Run the [HTTP verifier](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md)
+Run the [HTTP verifier](./verification.md)
 against the server you intend to deploy, plus your existing application tests.
 
 The adapters and custom-server helper are exercised against a production Next.js

@@ -1,6 +1,6 @@
 # Natural-language `/ask` endpoint (NLWeb) and Markdown headers/footers
 
-[Overview](https://github.com/gauge-sh/agent-readable/blob/main/README.md) · [Static sites](https://github.com/gauge-sh/agent-readable/blob/main/docs/static.md) · [Netlify](https://github.com/gauge-sh/agent-readable/blob/main/docs/netlify.md) · [Next.js](https://github.com/gauge-sh/agent-readable/blob/main/docs/next.md) · [Existing servers](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md)
+[Overview](../README.md) · [Static sites](./static.md) · [Netlify](./netlify.md) · [Next.js](./next.md) · [Existing servers](./runtime.md)
 
 Expose an NLWeb-compatible `/ask` endpoint on your site's own origin and automatically
 advertise it in generated Markdown pages and `llms.txt`. You can also inject plain
@@ -80,13 +80,14 @@ curl -i https://example.com/ask
 ```
 
 2. Run `npm run build && npx --no-install agent-readable build`.
-3. `agent-readable` emits a native Vercel external rewrite (`^/ask/?$` for `GET`, `POST`, and `HEAD`) in `.vercel/output/config.json`—placed after `vercel.json` redirects and before custom headers, Markdown negotiation, and `trailingSlash` `308` redirects. No extra Edge Function is generated, and `ask.path` is automatically excluded from HTML conversion.
+3. `agent-readable` emits a native Vercel external rewrite (`^/ask/?$` for `GET`, `POST`, and `HEAD`) followed immediately by declarative `OPTIONS` (`204`) and fallback (`405`) method-guard routes (`Allow: GET, POST, HEAD, OPTIONS`, `Cache-Control: no-store`, empty body) in `.vercel/output/config.json`—all placed after `vercel.json` redirects and before custom headers, Markdown negotiation, and `trailingSlash` `308` redirects. No extra Edge Function is generated, and `ask.path` is automatically excluded from HTML conversion. Because Vercel handles the rewrite natively without running `createAskProxy`, incoming visitor headers and cookies are forwarded directly by Vercel rather than stripped by the JS proxy.
 
 ### Static site on Netlify
 
-1. Configure `target: "netlify"` with `setup-netlify --build-command "npm run build"`, then run `setup-ask --endpoint https://ask.example.com/ask`.
-2. Run `npm run build && npx --no-install agent-readable build`.
-3. `agent-readable` wires the credential-stripping streaming Ask proxy directly into the generated `.netlify/v1/edge-functions/agent-readable.js` ahead of `GET`/`HEAD` negotiation and `context.next()`, handling `GET`, `POST`, `HEAD`, `OPTIONS`, and SSE responses for both `/ask` and `/ask/`.
+1. Initialize `agent-readable.json` if you have not already: `npx --no-install agent-readable init --site https://example.com --input out`.
+2. Configure `target: "netlify"` with `npx --no-install agent-readable setup-netlify --build-command "npm run build"`, then run `npx --no-install agent-readable setup-ask --endpoint https://ask.example.com/ask`.
+3. Run `npm run build && npx --no-install agent-readable build`.
+4. `agent-readable` wires the credential-stripping streaming Ask proxy directly into the generated `.netlify/v1/edge-functions/agent-readable.js` ahead of `GET`/`HEAD` negotiation and `context.next()`, handling `GET`, `POST`, `HEAD`, `OPTIONS`, and SSE responses for both `/ask` and `/ask/`.
 
 ### Next.js App Router
 
@@ -124,7 +125,10 @@ export const HEAD = GET;
 export const OPTIONS = GET;
 ```
 
-5. **Trailing-slash `POST` caveat:** Next.js normalizes trailing slashes with a `308` redirect before invoking route handlers or middleware unless `skipTrailingSlashRedirect: true` is set in `next.config.js`. Set `skipTrailingSlashRedirect: true` if clients send `POST /ask/` (with a trailing slash) and you want to avoid a redirect before the proxy runs.
+5. **`trailingSlash: true` and `skipTrailingSlashRedirect: true`:** Next.js normalizes trailing slashes with a `308` redirect before running middleware or route handlers unless `skipTrailingSlashRedirect: true` is set in `next.config.js`:
+   - When `trailingSlash: false` (default): `POST /ask/` (with a trailing slash) redirects with `308` unless `skipTrailingSlashRedirect: true` is set.
+   - When `trailingSlash: true`: **all** bare `/ask` requests (`GET`, `POST`, `OPTIONS`, `DELETE`, SSE) redirect with `308` to `/ask/`, **and** internal Markdown rewrites to `/api/markdown?__agent_readable=...` also trigger a public `308` redirect to `/api/markdown/?__agent_readable=...` unless `skipTrailingSlashRedirect: true` is enabled.
+   - Note that `skipTrailingSlashRedirect: true` disables Next.js's built-in trailing-slash redirect **site-wide**, so handle canonical HTML trailing-slash redirects in `proxy.ts` if your site relies on them.
 
 ### Node.js HTTP server (`agent-readable/node`) and Web runtime (`agent-readable/runtime`)
 
@@ -177,10 +181,14 @@ The Node adapter streams `POST` request bodies (`Readable.toWeb` with `duplex: '
 
 - **YAML frontmatter:** frontmatter anchored at byte 0 (with optional UTF-8 BOM and LF or CRLF line endings) is always preserved at the top of the file; headers and Ask discovery are inserted immediately below it.
 - **Idempotency and deduplication:** if a page body already contains the exact trimmed header/footer or already references the Ask URL, that block is not duplicated.
-- **`llms.txt` and `llms-full.txt`:** when `ask.discovery.llms` is not `false`, static builds insert `## Ask` above `## Pages` in generated `llms.txt` and once at the top of `llms-full.txt` (with zero per-page repetition). Custom `llms.txt` files (`llms: false`) and human-facing HTML are never modified.
+- **`llms.txt` and `llms-full.txt`:** when `ask.discovery.llms` is not `false`, static builds insert `## Ask` above `## Pages` in generated `llms.txt` and once at the top of `llms-full.txt` (with zero per-page repetition). Custom `llms.txt` files (`llms: false`), runtime `index()` callbacks, and human-facing HTML are served verbatim and are never modified automatically. If you serve `/llms.txt` from a runtime `index()` callback, include an `## Ask` section directly:
+
+```js
+index: () => `# Example\n\n## Ask\n\n- [Ask](https://example.com/ask): Query this site via \`GET https://example.com/ask?query=<question>&format=markdown\` or \`POST https://example.com/ask\`.\n\n## Pages\n\n- [Home](https://example.com/index.md)\n`,
+```
 
 ### Proxy behavior (Netlify, Next.js, Node.js, Web runtime)
 
 - **Allowlisted request headers:** forwards only `accept`, `accept-language`, `content-type`, `content-length`, `user-agent`, and `last-event-id`. Never forwards `Cookie`, `Authorization`, `Host`, or `X-Forwarded-Host`.
-- **Response handling:** streams response bodies without buffering (supports Markdown, JSON, and SSE), uses `redirect: 'manual'`, propagates `request.signal` aborts, and strips hop-by-hop headers plus `set-cookie`, `content-encoding`, and `content-length`.
+- **Response handling:** streams response bodies without buffering (supports Markdown, JSON, and SSE), uses `redirect: 'manual'`, propagates `request.signal` aborts, and strips hop-by-hop headers plus `set-cookie`, `content-encoding`, `content-length`, `nel`, and `report-to`.
 - **HTTP methods:** proxies `GET`, `POST`, and `HEAD`; returns `204` with `Allow: GET, POST, HEAD, OPTIONS` for `OPTIONS`; returns `405` JSON for unsupported methods; returns `502` JSON if the upstream cannot be reached.

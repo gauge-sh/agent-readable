@@ -178,6 +178,8 @@ export async function proxyAskRequest(request, ask, fetchImpl) {
     'set-cookie',
     'content-encoding',
     'content-length',
+    'nel',
+    'report-to',
   ]);
   const connectionHeader = upstream.headers.get('connection');
   if (connectionHeader) {

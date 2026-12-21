@@ -21,7 +21,7 @@ curl -i -H 'Accept: text/markdown' https://agent-markdown-preview.vercel.app/doc
 
 Look for `content-type: text/markdown` in the response headers and `# Complete your first integration` in the body.
 
-Available on [npm](https://www.npmjs.com/package/agent-readable) (`npm install -D agent-readable`). Requires Node.js 22 or newer — see the [installation guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/installation.md) for static and runtime setups.
+Available on [npm](https://www.npmjs.com/package/agent-readable) (`npm install -D agent-readable`). Requires Node.js 22 or newer — see the [installation guide](./docs/installation.md) for static and runtime setups.
 
 ## How requests work
 
@@ -71,7 +71,7 @@ npx --no-install agent-readable check --local
 ```
 
 This preserves Netlify configuration values, sets the publish directory, and generates
-an edge function for content negotiation. See the [Netlify guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/netlify.md).
+an edge function for content negotiation. See the [Netlify guide](./docs/netlify.md).
 
 ### Choose your integration
 
@@ -82,11 +82,11 @@ runtime origin just to add Markdown.
 
 | Your setup | How to serve Markdown |
 | --- | --- |
-| Static export on Vercel | Point the CLI at the HTML output from your site generator. The [static guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/static.md) covers Next.js static exports and Eleventy, with example configurations for Astro and Hugo. |
+| Static export on Vercel | Point the CLI at the HTML output from your site generator. The [static guide](./docs/static.md) covers Next.js static exports and Eleventy, with example configurations for Astro and Hugo. |
 | Static export on Netlify | Use `setup-netlify` and `build --target netlify`. Keep existing redirects and headers. |
-| Next.js App Router (Vercel, serverless, or self-hosted) | Use the [Next.js adapter](https://github.com/gauge-sh/agent-readable/blob/main/docs/next.md) with `defineNextMarkdown()` and either `createHtmlMarkdownResolver` from `agent-readable/html` (automatic HTML conversion) or your own CMS resolver. |
-| Existing Node HTTP server | Wrap the request handler and resolve Markdown from files, a CMS, or a database. See the [Node adapter](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md#node-http-server). |
-| Framework with Web `Request` and `Response` | Call the [Web handler](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md#web-requestresponse-adapter) from your adapter and set discovery and cache headers on HTML responses. |
+| Next.js App Router (Vercel, serverless, or self-hosted) | Use the [Next.js adapter](./docs/next.md) with `defineNextMarkdown()` and either `createHtmlMarkdownResolver` from `agent-readable/html` (automatic HTML conversion) or your own CMS resolver. |
+| Existing Node HTTP server | Wrap the request handler and resolve Markdown from files, a CMS, or a database. See the [Node adapter](./docs/runtime.md#node-http-server). |
+| Framework with Web `Request` and `Response` | Call the [Web handler](./docs/runtime.md#web-requestresponse-adapter) from your adapter and set discovery and cache headers on HTML responses. |
 
 ## Custom Markdown and inline controls
 
@@ -110,7 +110,7 @@ For a pricing matrix or interactive product tour, control what agents read eithe
 
 Conversion selects `main`, `article`, or `[role="main"]` by default. If your page lacks a landmark, add a semantic `<main>` or configure `contentSelector` for the real content container. Use `body` only deliberately, with `excludeSelectors` to remove navigation and decorative UI.
 
-See [custom Markdown](https://github.com/gauge-sh/agent-readable/blob/main/docs/custom-markdown.md) for route rules, examples, and verification behavior.
+See [custom Markdown](./docs/custom-markdown.md) for route rules, examples, and verification behavior.
 
 ## Natural-language `/ask` endpoint (NLWeb) and Markdown headers/footers
 
@@ -144,7 +144,7 @@ npx --no-install agent-readable build
 curl "https://example.com/ask?format=markdown&query=How+do+I+get+started"
 ```
 
-See the [Ask & Markdown injection guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md) for per-host setup, `discovery` customization, `markdownHeader`/`markdownFooter`, `injectCustomMarkdown`, and Next.js trailing-slash notes.
+See the [Ask & Markdown injection guide](./docs/ask.md) for per-host setup, `discovery` customization, `markdownHeader`/`markdownFooter`, `injectCustomMarkdown`, and Next.js trailing-slash notes.
 
 ## Automatic User-Agent routing
 
@@ -155,7 +155,7 @@ Many coding agents and AI crawlers fetch regular page URLs without appending `.m
 - **Replace defaults:** Pass an array of literal substring tokens, e.g. `"userAgents": ["MyAgent/"]`.
 - **Disabled by default:** Enable `"userAgents": true` (or an object/array) in `agent-readable.json` (static) or handler options (`defineNextMarkdown` / runtime).
 
-See [static configuration](https://github.com/gauge-sh/agent-readable/blob/main/docs/static.md#optional-user-agent-routing) and [runtime configuration](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md#optional-user-agent-routing) for `Vary` headers and edge cases.
+See [static configuration](./docs/static.md#optional-user-agent-routing) and [runtime configuration](./docs/runtime.md#optional-user-agent-routing) for `Vary` headers and edge cases.
 
 ## Built-in coding-agent smoke test
 
@@ -193,13 +193,13 @@ Use public HTML exports for static builds. Excluding a route skips its Markdown 
 
 ## Documentation
 
-- [Installation](https://github.com/gauge-sh/agent-readable/blob/main/docs/installation.md): add the package to a static build or a runtime server.
-- [Static sites](https://github.com/gauge-sh/agent-readable/blob/main/docs/static.md): build order, Vercel deployment, `llms.txt`, and configuration reference.
-- [Next.js](https://github.com/gauge-sh/agent-readable/blob/main/docs/next.md): reusable Proxy, route, and custom-server adapters.
-- [Existing servers](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md): Node integration, Web adapter contract, and runtime options.
-- [Custom Markdown](https://github.com/gauge-sh/agent-readable/blob/main/docs/custom-markdown.md): override individual routes with agent-specific Markdown.
-- [Ask endpoint & Markdown headers/footers](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md): NLWeb `/ask` routing, discovery injection, non-interactive CLI flags, and site-wide Markdown headers/footers.
-- [Verification](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md): verify live or local routes and diagnose common failures.
+- [Installation](./docs/installation.md): add the package to a static build or a runtime server.
+- [Static sites](./docs/static.md): build order, Vercel deployment, `llms.txt`, and configuration reference.
+- [Next.js](./docs/next.md): reusable Proxy, route, and custom-server adapters.
+- [Existing servers](./docs/runtime.md): Node integration, Web adapter contract, and runtime options.
+- [Custom Markdown](./docs/custom-markdown.md): override individual routes with agent-specific Markdown.
+- [Ask endpoint & Markdown headers/footers](./docs/ask.md): NLWeb `/ask` routing, discovery injection, non-interactive CLI flags, and site-wide Markdown headers/footers.
+- [Verification](./docs/verification.md): verify live or local routes and diagnose common failures.
 - [Release checklist](https://github.com/gauge-sh/agent-readable/blob/main/RELEASE.md) and [changelog](https://github.com/gauge-sh/agent-readable/blob/main/CHANGELOG.md): validation evidence and release status.
 
 ## Development

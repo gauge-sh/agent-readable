@@ -1,6 +1,6 @@
 # Verify the served site
 
-[Overview](https://github.com/gauge-sh/agent-readable/blob/main/README.md) · [Static sites](https://github.com/gauge-sh/agent-readable/blob/main/docs/static.md) · [Existing servers](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md)
+[Overview](../README.md) · [Static sites](./static.md) · [Existing servers](./runtime.md)
 
 Run the verifier against a running local server or deployed site. A successful
 build proves files were generated; this checks the responses a client receives.

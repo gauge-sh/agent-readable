@@ -1,18 +1,18 @@
 # Static sites on Vercel
 
-[Overview](https://github.com/gauge-sh/agent-readable/blob/main/README.md) · [Custom Markdown](https://github.com/gauge-sh/agent-readable/blob/main/docs/custom-markdown.md) · [Verification](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md)
+[Overview](../README.md) · [Custom Markdown](./custom-markdown.md) · [Verification](./verification.md)
 
 Use this integration when your framework exports complete HTML files at build time
 and you deploy those files to Vercel. It converts those files into Markdown and
 creates a Vercel Build Output API artifact containing both formats.
 
 **Do not use this deployment setup for an app that needs SSR, API routes, or
-server functions.** Use the [runtime integration](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md) if you control
+server functions.** Use the [runtime integration](./runtime.md) if you control
 the request server. Managed SSR hosting needs a host-specific adapter.
 
 ## 1. Install and configure
 
-[Install the package as a development dependency](https://github.com/gauge-sh/agent-readable/blob/main/docs/installation.md), then run
+[Install the package as a development dependency](./installation.md), then run
 this from your site's root. Replace the origin and export directory:
 
 ```sh
@@ -95,7 +95,7 @@ npx --no-install agent-readable check https://example.com \
   --manifest .vercel/output/.agent-readable
 ```
 
-See [verification](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md) for individual routes, preview origins,
+See [verification](./verification.md) for individual routes, preview origins,
 and troubleshooting. A successful local build alone does not verify hosting rules.
 
 ## Configuration reference
@@ -132,12 +132,12 @@ validation so misspelled options cannot silently change behavior.
 | `contentSelector` | `main, article, [role="main"]` | Select the content to convert |
 | `excludeSelectors` | `[]` | Remove site-specific elements from converted content |
 | `exclude` | `[]` | Exclude additional URL prefixes from Markdown generation |
-| `markdown` | `{}` | Map existing page routes to [custom Markdown files](https://github.com/gauge-sh/agent-readable/blob/main/docs/custom-markdown.md) |
+| `markdown` | `{}` | Map existing page routes to [custom Markdown files](./custom-markdown.md) |
 | `llms` | `true` | Generate an `llms.txt` index; `false` preserves an existing exported file |
 | `llmsFull` | `false` | Generate a combined `llms-full.txt` containing every eligible page's Markdown |
 | `attribution` | `true` | Add the Gauge attribution to the generated index |
 | `trailingSlash` | `false` | Emit 308 trailing-slash redirects for HTML URLs (or inherit from `vercel.json`) |
-| `ask` | Unset | Route `/ask` (or custom `path`) to an upstream NLWeb endpoint via a native Vercel external rewrite and advertise it in Markdown and generated `llms.txt` (see [Ask guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md)) |
+| `ask` | Unset | Route `/ask` (or custom `path`) to an upstream NLWeb endpoint via a native Vercel external rewrite and advertise it in Markdown and generated `llms.txt` (see [Ask guide](./ask.md)) |
 | `markdownHeader` | Unset | Plain Markdown string prepended below YAML frontmatter on Markdown pages |
 | `markdownFooter` | Unset | Plain Markdown string appended at the end of Markdown pages |
 | `injectCustomMarkdown` | `true` | Whether `markdownHeader`, `markdownFooter`, and Ask discovery also apply to custom `.md` override pages (with deduplication) |

@@ -1,6 +1,6 @@
 # Existing servers
 
-[Overview](https://github.com/gauge-sh/agent-readable/blob/main/README.md) · [Installation](https://github.com/gauge-sh/agent-readable/blob/main/docs/installation.md) · [Verification](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md)
+[Overview](../README.md) · [Installation](./installation.md) · [Verification](./verification.md)
 
 Use runtime handlers when your app already has a Markdown renderer, needs fresh CMS
 content, or serves different content based on query parameters. Your application
@@ -20,7 +20,7 @@ persistent Node HTTP server, or `agent-readable/runtime` when integrating with a
 Web `Request`/`Response` host.
 
 Install the package as a **production dependency** using the
-[installation guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/installation.md).
+[installation guide](./installation.md).
 Keep your existing framework build. Runtime integrations do not use
 `agent-readable build`, `setup-vercel`, or `agent-readable.json`.
 
@@ -73,7 +73,7 @@ credentials, or fragment.
 
 ### Next.js apps
 
-Use the [Next.js adapter guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/next.md)
+Use the [Next.js adapter guide](./next.md)
 for reusable Proxy/route factories and the custom-server helper. You do not need
 to duplicate rewrite logic or server error handling in each application.
 
@@ -107,7 +107,13 @@ createMarkdownHandler({
 | `markdownHeader` | Optional plain Markdown string prepended below YAML frontmatter on Markdown responses |
 | `markdownFooter` | Optional plain Markdown string appended at the end of Markdown responses |
 
-When `ask` is enabled on the Node adapter, `POST` request bodies stream via `Readable.toWeb` (`duplex: 'half'`) and responses stream via `Readable.fromWeb` with `res.flushHeaders()` so Server-Sent Events (SSE) flush chunk-by-chunk. See the [Ask & Markdown injection guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md) for details and `createAskProxy` / `injectMarkdown` exports.
+When `ask` is enabled on the Node adapter, `POST` request bodies stream via `Readable.toWeb` (`duplex: 'half'`) and responses stream via `Readable.fromWeb` with `res.flushHeaders()` so Server-Sent Events (SSE) flush chunk-by-chunk. Runtime `index()` (`/llms.txt`) callbacks are served verbatim and do not inject `## Ask` automatically—include an `## Ask` section directly in your `index()` output when advertising `/ask`:
+
+```js
+index: () => '# Example\n\n## Ask\n\n- [Ask](https://example.com/ask): Query this site via `GET https://example.com/ask?query=<question>&format=markdown` or `POST https://example.com/ask`.\n\n## Pages\n\n- [Pricing](https://example.com/pricing.md)\n',
+```
+
+See the [Ask & Markdown injection guide](./ask.md) for details and `createAskProxy` / `injectMarkdown` exports.
 
 For `/pricing.md?plan=annual`, the resolver receives `pathname: '/pricing'` and
 `searchParams.get('plan') === 'annual'`. The `request` includes incoming headers
@@ -177,7 +183,7 @@ A complete adapter must also:
    preserving existing links. `markdownDiscovery(request.url)` returns its value.
 4. Include an HTML alternate link in your page template, as described above.
 5. Preserve cookies, streaming behavior, and framework-specific response headers.
-6. Run the [deployed verifier](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md)
+6. Run the [deployed verifier](./verification.md)
    and application tests against the actual host.
 
 The bare handler cannot decorate an HTML response it never receives. Setting
