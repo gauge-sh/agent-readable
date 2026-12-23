@@ -334,6 +334,32 @@ test('checkAsk probes with HEAD, falls back to GET on 405/501 (including SSE), a
       // Intentionally keep the SSE stream open to verify checkAsk cancels the body without hanging.
       return;
     }
+    if (req.url === '/ask-head-404') {
+      if (req.method === 'HEAD') {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+      res.end('# Ask Ready\n');
+      return;
+    }
+    if (req.url.startsWith('/ask-requires-query')) {
+      const parsed = new URL(req.url, 'http://127.0.0.1');
+      if (!parsed.searchParams.get('query')) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Missing required query parameter' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ answer: 'ok' }));
+      return;
+    }
+    if (req.url.startsWith('/ask-always-400')) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Bad request' }));
+      return;
+    }
     if (req.url === '/ask-redirect') {
       res.writeHead(308, { Location: '/ask-md' });
       res.end();
@@ -382,6 +408,34 @@ test('checkAsk probes with HEAD, falls back to GET on 405/501 (including SSE), a
   const sseRes = await checkAsk(`${origin}/ask-sse-501`);
   assert.equal(sseRes.ok, true);
   assert.deepEqual(seen.map(s => s.method), ['HEAD', 'GET']);
+
+  // HEAD 404 falls back to GET 200 for routers that do not register HEAD handlers.
+  seen.length = 0;
+  const head404Res = await checkAsk(`${origin}/ask-head-404`);
+  assert.equal(head404Res.ok, true);
+  assert.deepEqual(seen.map(s => s.method), ['HEAD', 'GET']);
+
+  // Strict NLWeb backend returning 400 on bare HEAD/GET succeeds when retried with ?query=hello.
+  seen.length = 0;
+  const queryRequiredRes = await checkAsk(`${origin}/ask-requires-query`);
+  assert.equal(queryRequiredRes.ok, true);
+  assert.deepEqual(seen.map(s => `${s.method} ${s.url}`), [
+    'HEAD /ask-requires-query',
+    'GET /ask-requires-query',
+    'GET /ask-requires-query?query=hello',
+  ]);
+
+  // Endpoint that still returns 400 with ?query=hello fails cleanly.
+  const always400 = await checkAsk(`${origin}/ask-always-400`);
+  assert.equal(always400.ok, false);
+  assert.match(always400.checks[0].detail, /GET .*query=hello.*HTTP 400/);
+
+  // Missing route (404 on both HEAD and GET) fails cleanly without retrying with ?query=hello.
+  seen.length = 0;
+  const missingRes = await checkAsk(`${origin}/missing-ask`);
+  assert.equal(missingRes.ok, false);
+  assert.deepEqual(seen.map(s => `${s.method} ${s.url}`), ['HEAD /missing-ask', 'GET /missing-ask']);
+  assert.match(missingRes.checks[0].detail, /HTTP 404/);
 
   // Same-origin redirect succeeds.
   const sameOriginRedirect = await checkAsk(`${origin}/ask-redirect`);

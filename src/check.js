@@ -127,16 +127,26 @@ export async function checkAsk(url, { headers } = {}) {
   const add = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), ...(detail ? { detail } : {}) });
   try {
     let method = 'HEAD';
-    let response = await probeAsk(url, method, extraHeaders);
-    if (response.status === 405 || response.status === 501) {
+    let probeUrl = url;
+    let response = await probeAsk(probeUrl, method, extraHeaders);
+    if ([400, 404, 405, 501].includes(response.status)) {
       method = 'GET';
-      response = await probeAsk(url, method, extraHeaders);
+      response = await probeAsk(probeUrl, method, extraHeaders);
+    }
+    if (response.status === 400) {
+      const parsed = new URL(probeUrl);
+      if (!parsed.searchParams.has('query')) {
+        parsed.searchParams.set('query', 'hello');
+        probeUrl = parsed.href;
+        method = 'GET';
+        response = await probeAsk(probeUrl, method, extraHeaders);
+      }
     }
     const contentType = response.headers.get('content-type') || '';
     add(
       'Ask endpoint response',
       response.status === 200,
-      response.status === 200 ? undefined : `Expected HTTP 200 from ${method} ${url}, received HTTP ${response.status}.`,
+      response.status === 200 ? undefined : `Expected HTTP 200 from ${method} ${probeUrl}, received HTTP ${response.status}.`,
     );
     add(
       'Ask response content type',

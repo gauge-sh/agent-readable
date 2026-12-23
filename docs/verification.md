@@ -51,11 +51,12 @@ with the Markdown, ignoring differences in whitespace.
 
 When checking a live site URL with `/ask` configured (via `--manifest`,
 `agent-readable.json`, or an explicit `--ask-path /ask`), the checker also
-probes `<siteOrigin><askPath>` with `HEAD` (falling back to `GET` if `HEAD`
-returns `405` or `501`), follows only same-origin redirects, and verifies an
-HTTP `200` status with a `Content-Type` of `text/markdown`, `application/json`,
-or `text/event-stream`. `check --local` stays strictly offline and skips live
-`/ask` probing.
+probes `<siteOrigin><askPath>` with `HEAD` (falling back to `GET` when `HEAD`
+returns `400`, `404`, `405`, or `501`, and retrying `GET` with `?query=hello`
+when a bare `GET` returns `400` because the NLWeb backend requires `query`),
+follows only same-origin redirects, and verifies an HTTP `200` status with a
+`Content-Type` of `text/markdown`, `application/json`, or `text/event-stream`.
+`check --local` stays strictly offline and skips live `/ask` probing.
 
 Use `--json` for machine-readable results. Use `--cwd` to select a different
 project directory when resolving local files.
