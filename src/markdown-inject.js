@@ -19,7 +19,7 @@ function splitFrontmatter(markdown) {
 
 function containsAskReference(text, askUrl, askPath) {
   const normalized = normalizeEol(text);
-  const suffix = '(?=$|[/?#\\s)"\'>`\\],;]|\\.(?=\\s|$))';
+  const suffix = '/?(?=$|[?#\\s)"\'>`\\],;]|\\.(?=\\s|$))';
   const urlPrefix = askUrl.startsWith('/') ? '(?<![A-Za-z0-9._-])' : '';
   if (new RegExp(`${urlPrefix}${escapeRegex(askUrl)}${suffix}`).test(normalized)) return true;
   if (askPath && askPath !== askUrl) {

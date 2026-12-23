@@ -59,10 +59,13 @@ test('injectMarkdown places Ask discovery in header or footer and deduplicates A
   const alreadyRelative = '# Docs\n\nSend queries to `GET /ask?query=hello`.\n';
   assert.equal(injectMarkdown(alreadyRelative, { ask: askHeader, origin: 'https://example.com' }), alreadyRelative);
 
-  // Does not false-positive on similar paths or unrelated origins.
-  const unrelated = '# Docs\n\nSee /ask-guide or https://other.example/docs/ask for details.\n';
+  const alreadyTrailingSlash = '# Docs\n\nVisit [Ask](/ask/) or `GET https://example.com/ask/?query=hello`.\n';
+  assert.equal(injectMarkdown(alreadyTrailingSlash, { ask: askHeader, origin: 'https://example.com' }), alreadyTrailingSlash);
+
+  // Does not false-positive on similar paths, child routes, or unrelated origins.
+  const unrelated = '# Docs\n\nSee /ask-guide, /ask/faq, https://example.com/ask/faq, or https://other.example/docs/ask for details.\n';
   const injectedUnrelated = injectMarkdown(unrelated, { ask: askHeader, origin: 'https://example.com' });
-  assert.match(injectedUnrelated, /https:\/\/example\.com\/ask/);
+  assert.match(injectedUnrelated, /^> Ask questions about this site.*https:\/\/example\.com\/ask\?query=/);
 
   // Deduplicates Ask discovery when custom markdownHeader already mentions the Ask URL.
   const headerMentionsAsk = injectMarkdown(doc, {
