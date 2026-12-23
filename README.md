@@ -116,6 +116,8 @@ See [custom Markdown](./docs/custom-markdown.md) for route rules, examples, and 
 
 Configure `ask` to expose an NLWeb-compatible `/ask` endpoint on your site's own origin and automatically advertise it in Markdown pages and generated `llms.txt`. You can also configure plain site-wide `markdownHeader` and `markdownFooter` strings independently.
 
+`agent-readable` works with any NLWeb-compatible `/ask` backend you host. If you prefer not to build and operate your own indexing and query backend, you can create a hosted Website Agent with [Gauge](https://www.withgauge.com/agents) and point `ask.endpoint` at it.
+
 ### Static sites (non-interactive CLI)
 
 ```sh

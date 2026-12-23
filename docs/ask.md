@@ -6,6 +6,11 @@ Expose an NLWeb-compatible `/ask` endpoint on your site's own origin and automat
 advertise it in generated Markdown pages and `llms.txt`. You can also inject plain
 site-wide Markdown headers and footers independently of `/ask`.
 
+`agent-readable` works with any NLWeb-compatible `/ask` backend you run yourself. If you
+would rather not build and host your own indexing and query backend, you can create a
+hosted Website Agent with [Gauge](https://www.withgauge.com/agents) and point
+`ask.endpoint` at the hosted URL.
+
 ## Non-interactive CLI setup (static sites)
 
 Run these commands without interactive prompts from your site root. Replace
