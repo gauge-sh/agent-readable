@@ -116,6 +116,25 @@ test('createAskProxy strips credentials, preserves GET/POST/HEAD/SSE, handles OP
       res.end();
       return;
     }
+    if (req.url.includes('mode=degraded')) {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Upstream-Mode': 'list',
+        'X-Upstream-Status': 'degraded',
+        'X-RateLimit-Reset': '2027-01-01T00:00:00Z',
+      });
+      res.end(JSON.stringify({ mode: 'list', results: [] }));
+      return;
+    }
+    if (req.url.includes('mode=overloaded')) {
+      res.writeHead(503, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Retry-After': '1',
+        'X-Upstream-Mode': 'list',
+      });
+      res.end(JSON.stringify({ error: 'Service overloaded' }));
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': 'text/markdown; charset=utf-8',
       'Set-Cookie': 'session=nope',
@@ -225,6 +244,21 @@ test('createAskProxy strips credentials, preserves GET/POST/HEAD/SSE, handles OP
   const redirectRes = await proxy(new Request('https://site.example/ask?mode=redirect'));
   assert.equal(redirectRes.status, 302);
   assert.equal(redirectRes.headers.get('location'), 'https://other.example/redirected');
+
+  // Custom upstream metadata headers pass through verbatim.
+  const degradedRes = await proxy(new Request('https://site.example/ask?mode=degraded'));
+  assert.equal(degradedRes.status, 200);
+  assert.equal(degradedRes.headers.get('x-upstream-mode'), 'list');
+  assert.equal(degradedRes.headers.get('x-upstream-status'), 'degraded');
+  assert.equal(degradedRes.headers.get('x-ratelimit-reset'), '2027-01-01T00:00:00Z');
+  assert.deepEqual(await degradedRes.json(), { mode: 'list', results: [] });
+
+  // Upstream 503 preserves status, Retry-After, custom headers, and body without remapping to 502.
+  const overloadedRes = await proxy(new Request('https://site.example/ask?mode=overloaded'));
+  assert.equal(overloadedRes.status, 503);
+  assert.equal(overloadedRes.headers.get('retry-after'), '1');
+  assert.equal(overloadedRes.headers.get('x-upstream-mode'), 'list');
+  assert.deepEqual(await overloadedRes.json(), { error: 'Service overloaded' });
 
   // Network failure returns 502 JSON.
   const failingProxy = createAskProxy(
