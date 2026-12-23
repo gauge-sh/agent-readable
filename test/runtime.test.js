@@ -194,9 +194,16 @@ test('runtime handles ask proxy ahead of GET/HEAD, injects Markdown header/foote
   assert.equal(await (await handle(request('/llms.txt'))).text(), '# Custom index\n');
   assert.equal(await (await handle(request('/missing.md'))).text(), '# Page not found\n');
 
-  // resolveMarkdownRequest and applyMarkdownHeaders auto-exclude ask.path.
+  // resolveMarkdownRequest and applyMarkdownHeaders exclude exact ask.path (and /ask.md) without excluding descendants.
   assert.equal(resolveMarkdownRequest(request('/ask', 'text/markdown'), { ask }), null);
+  assert.equal(resolveMarkdownRequest(request('/ask/', 'text/markdown'), { ask }), null);
+  assert.equal(resolveMarkdownRequest(request('/ask.md'), { ask }), null);
+  assert.equal(resolveMarkdownRequest(request('/ask/faq', 'text/markdown'), { ask })?.pathname, '/ask/faq');
+  assert.equal(resolveMarkdownRequest(request('/ask/faq.md'), { ask })?.pathname, '/ask/faq');
   const res = new Response('<html></html>', { status: 200 });
   applyMarkdownHeaders(request('/ask', 'text/html'), res, { ask });
   assert.equal(res.headers.get('link'), null);
+  const childRes = new Response('<html></html>', { status: 200 });
+  applyMarkdownHeaders(request('/ask/faq', 'text/html'), childRes, { ask });
+  assert.equal(childRes.headers.get('link'), '</ask/faq.md>; rel="alternate"; type="text/markdown"');
 });

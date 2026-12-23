@@ -10,7 +10,7 @@ export function createNodeMarkdownHandler({ origin, ...options }, next) {
   if (typeof next !== 'function') throw new TypeError('next must be a Node HTTP request handler.');
   const normalizedAsk = validateAskConfig(options.ask);
   const handle = createMarkdownHandler({ ...options, origin: base.origin });
-  const exclude = [...(options.exclude ?? ['/api', '/_next']), ...(normalizedAsk ? [normalizedAsk.path] : [])];
+  const exclude = options.exclude ?? ['/api', '/_next'];
   const match = options.match;
   const auto = userAgentMatchers(options.userAgents).length > 0;
   return async function handler(req, res) {
@@ -71,7 +71,8 @@ export function createNodeMarkdownHandler({ origin, ...options }, next) {
       return;
     }
     const pathname = url.pathname.replace(/\/$/, '') || '/';
-    const page = !pathname.split('/').pop().includes('.')
+    const page = !isAsk
+      && !pathname.split('/').pop().includes('.')
       && !exclude.some(prefix => pathname === prefix || pathname.startsWith(`${prefix.replace(/\/$/, '')}/`))
       && (!match || match(pathname));
     if (page) {

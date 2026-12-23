@@ -184,4 +184,9 @@ test('Node adapter streams Ask POST and SSE chunk-by-chunk, strips credentials, 
   // Markdown responses are decorated with header, Ask discovery, and footer.
   const md = await (await fetch(`${base}/docs.md`)).text();
   assert.match(md, /^> Node header\n\n> Ask questions about this site.*http:\/\/localhost\/ask.*\n\n# Docs\n\nContent\.\n\n> Node footer\n$/);
+
+  // Descendant HTML routes beneath ask.path still receive Markdown discovery headers.
+  const askChildHtml = await fetch(`${base}/ask/faq`, { headers: { Accept: 'text/html' } });
+  assert.equal(askChildHtml.status, 200);
+  assert.equal(askChildHtml.headers.get('link'), '</ask/faq.md>; rel="alternate"; type="text/markdown"');
 });

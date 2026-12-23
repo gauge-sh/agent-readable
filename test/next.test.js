@@ -415,8 +415,13 @@ test('defineNextMarkdown supports ask proxy, handleAsk, askRoute, Markdown injec
   assert.equal(routeRes.status, 200);
   assert.equal(await routeRes.text(), 'Answer:POST:{"query":"direct"}');
 
-  // /ask is auto-excluded from rewrite and applyHeaders.
+  // /ask is auto-excluded from rewrite and applyHeaders, while descendant pages like /ask/faq stay enabled.
   assert.equal(md.rewrite(NextResponse, request('/ask', 'text/markdown')), null);
+  assert.equal(md.rewrite(NextResponse, request('/ask.md')), null);
+  assert.equal(md.rewrite(NextResponse, request('/ask/faq', 'text/markdown'))?.url?.pathname, '/api/markdown');
   const askHtmlHeaderRes = md.applyHeaders(request('/ask', 'text/html'), new Response('<html></html>', { status: 200 }));
   assert.equal(askHtmlHeaderRes.headers.get('link'), null);
+  const askChildHeaderRes = md.applyHeaders(request('/ask/faq', 'text/html'), new Response('<html></html>', { status: 200 }));
+  assert.equal(askChildHeaderRes.headers.get('link'), '</ask/faq.md>; rel="alternate"; type="text/markdown"');
+  assert.equal(askChildHeaderRes.headers.get('cache-control'), 'private, no-store');
 });

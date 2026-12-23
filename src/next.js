@@ -66,8 +66,8 @@ export function defineNextMarkdown({
   if (normalizedAsk && route === normalizedAsk.path) {
     throw new TypeError(`route (${route}) cannot be the same as ask.path (${normalizedAsk.path}).`);
   }
-  const exclusions = [...exclude, route, ...(normalizedAsk ? [normalizedAsk.path] : [])];
-  const routing = { exclude: exclusions, userAgents, match, index };
+  const exclusions = [...exclude, route];
+  const routing = { exclude: exclusions, userAgents, match, index, ...(normalizedAsk ? { ask: normalizedAsk } : {}) };
 
   /** Rewrite matching Markdown requests to the internal route, or return null for normal app routing. */
   function rewrite(NextResponse, request) {
@@ -96,6 +96,7 @@ export function defineNextMarkdown({
     const pathname = new URL(request.url).pathname.replace(/\/$/, '') || '/';
     if (result?.headers && ['GET', 'HEAD'].includes(request.method)
       && !pathname.split('/').pop().includes('.')
+      && !(normalizedAsk && matchesAskPath(pathname, normalizedAsk.path))
       && !exclusions.some(prefix => pathname === prefix || pathname.startsWith(`${prefix.replace(/\/$/, '')}/`))
       && (!match || match(pathname))) {
       result.headers.set('Cache-Control', 'private, no-store');

@@ -78,17 +78,17 @@ export async function setupAsk(cwd, { endpoint, path: askPath } = {}) {
   return updated;
 }
 
-function nonRootPagePattern(pages, htmlPages, exclude = []) {
+function nonRootPagePattern(pages, htmlPages, exclude = [], exactExclusions = []) {
   const pageRoutes = new Set(pages.map(p => p.route));
   const prefixRoutes = [...new Set([...defaultExclusions, ...exclude].map(p => p === '/' ? '/' : p.replace(/\/+$/, '')))];
   const prefixes = [...new Set(prefixRoutes.map(trimSlashes).filter(Boolean))].sort();
-  const exactSkipped = [...new Set(
-    htmlPages
+  const exactSkipped = [...new Set([
+    ...htmlPages
       .map(p => p.route)
-      .filter(route => route !== '/' && !pageRoutes.has(route) && !excluded(route, prefixRoutes))
-      .map(trimSlashes)
-      .filter(Boolean),
-  )].sort();
+      .filter(route => route !== '/' && !pageRoutes.has(route) && !excluded(route, prefixRoutes)),
+    ...exactExclusions
+      .filter(route => route !== '/' && !pageRoutes.has(route) && !excluded(route, prefixRoutes)),
+  ].map(trimSlashes).filter(Boolean))].sort();
   const parts = [];
   if (prefixes.length) parts.push(`(?:${prefixes.map(escapeRegex).join('|')})(?:/|$)`);
   if (exactSkipped.length) parts.push(`(?:${exactSkipped.map(escapeRegex).join('|')})/?$`);
@@ -174,8 +174,7 @@ export function routesFor(pages, htmlPages = pages, { site, userAgents = false, 
     pushNegotiation('^/$', '/index.md', '</index.md>; rel="alternate"; type="text/markdown"', `${canonicalBase}/`);
   }
   if (pages.some(p => p.route !== '/')) {
-    const effectiveExclude = normalizedAsk ? [...exclude, normalizedAsk.path] : exclude;
-    const src = nonRootPagePattern(pages, htmlPages, effectiveExclude);
+    const src = nonRootPagePattern(pages, htmlPages, exclude, normalizedAsk ? [normalizedAsk.path] : []);
     pushNegotiation(src, '/$1.md', '</$1.md>; rel="alternate"; type="text/markdown"', `${canonicalBase}/$1${trailingSlash ? '/' : ''}`);
   }
 
@@ -250,12 +249,12 @@ export async function build(cwd, { target } = {}) {
   const htmlPages = [];
   const skipped = [];
   const skippedHtml = [];
-  const exclusions = [...defaultExclusions, ...(config.exclude || []), ...(ask ? [ask.path] : [])];
+  const exclusions = [...defaultExclusions, ...(config.exclude || [])];
   for (const file of files.filter(f => f.endsWith('.html'))) {
     if (/[?#%\\<>\s]/.test(file)) throw new Error(`HTML filename contains unsupported URL characters: ${file}`);
     const route = file === 'index.html' ? '/' : `/${file.replace(/(?:\/index)?\.html$/, '')}`;
     const html = await readFile(path.join(input, file), 'utf8');
-    if (excluded(route, exclusions)) {
+    if (excluded(route, exclusions) || (ask && route === ask.path)) {
       if (!skipped.includes(route)) skipped.push(route);
       if (!htmlPages.some(p => p.route === route)) htmlPages.push({ route, file });
       if (html.includes('data-agent-only')) skippedHtml.push({ file, html: stripAgentOnly(html) });

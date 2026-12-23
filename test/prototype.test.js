@@ -678,9 +678,10 @@ test('static Vercel build supports ask rewrite ordering, llms/llms-full injectio
   const cwd = await fixture(t);
   const configPath = path.join(cwd, 'agent-readable.json');
   const baseConfig = JSON.parse(await readFile(configPath, 'utf8'));
-  // Add an HTML page at /ask to confirm ask.path is auto-excluded from HTML conversion.
-  await mkdir(path.join(cwd, 'out/ask'), { recursive: true });
+  // Add an HTML page at /ask (auto-excluded) and a descendant /ask/faq (must remain included).
+  await mkdir(path.join(cwd, 'out/ask/faq'), { recursive: true });
   await writeFile(path.join(cwd, 'out/ask/index.html'), '<main><h1>Ask page</h1></main>');
+  await writeFile(path.join(cwd, 'out/ask/faq/index.html'), '<main><h1>Ask FAQ</h1><p>How to use Ask.</p></main>');
   await mkdir(path.join(cwd, 'agent-content'), { recursive: true });
   await writeFile(path.join(cwd, 'agent-content/docs.md'), '---\ntitle: Custom Docs\n---\n\n# Custom Docs\n\nHand-written guide.\n');
   await writeFile(path.join(cwd, 'vercel.json'), JSON.stringify({
@@ -707,6 +708,7 @@ test('static Vercel build supports ask rewrite ordering, llms/llms-full injectio
   });
   assert.ok(manifest.skipped.includes('/ask'));
   assert.ok(!manifest.pages.some(p => p.route === '/ask'));
+  assert.ok(manifest.pages.some(p => p.route === '/ask/faq'), 'descendant pages under ask.path must not be excluded');
 
   const output = path.join(cwd, '.vercel/output');
   // Verify Vercel route ordering: redirects -> ask rewrite -> headers -> negotiation -> trailingSlash 308.
@@ -753,10 +755,12 @@ test('static Vercel build supports ask rewrite ordering, llms/llms-full injectio
       assert.equal(denied.headers.get('cache-control'), 'no-store');
     }
   }
-  // nonRootPagePattern auto-excludes /ask.
+  // nonRootPagePattern auto-excludes exact /ask without excluding descendants like /ask/faq.
   const nonRootPattern = new RegExp(routes[negotiationIdx].src);
   assert.equal(nonRootPattern.test('/ask'), false);
   assert.equal(nonRootPattern.test('/ask/'), false);
+  assert.equal(nonRootPattern.test('/ask/faq'), true);
+  assert.equal(nonRootPattern.test('/ask/faq/'), true);
   assert.equal(nonRootPattern.test('/docs'), true);
 
   // Generated HTML page Markdown has frontmatter preserved at byte 0, header, Ask discovery, footer.

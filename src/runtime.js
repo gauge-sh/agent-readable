@@ -66,11 +66,10 @@ export function resolveMarkdownRequest(request, { exclude = defaultExclude, user
   validateMatch(match);
   if (typeof index !== 'boolean') throw new TypeError('index must be a boolean.');
   const normalizedAsk = validateAskConfig(ask);
-  const exclusions = normalizedAsk ? [...exclude, normalizedAsk.path] : exclude;
   if (!['GET', 'HEAD'].includes(request.method)) return null;
   const url = new URL(request.url);
   const pathname = normalizePathname(url.pathname);
-  if (isExcluded(pathname, exclusions)) return null;
+  if (isExcluded(pathname, exclude) || (normalizedAsk && matchesAskPath(pathname, normalizedAsk.path))) return null;
   const isIndex = ['/lm.txt', '/llms.txt'].includes(pathname);
   if (isIndex) {
     if (!index) return null;
@@ -81,6 +80,7 @@ export function resolveMarkdownRequest(request, { exclude = defaultExclude, user
   else if (pathname.endsWith('.md')) page = pathname.slice(0, -3) || '/';
   else if (!hasFileExtension(pathname) && (prefersMarkdown(request.headers.get('accept') || '') || matchesUserAgent(request, userAgents))) page = pathname;
   else return null;
+  if (normalizedAsk && page === normalizedAsk.path) return null;
   if (match && !match(page)) return null;
   return { pathname: page, searchParams: new URLSearchParams(url.searchParams), index: false };
 }
@@ -97,12 +97,11 @@ export function markdownDiscovery(url) {
 export function applyMarkdownHeaders(request, response, { exclude = defaultExclude, userAgents = false, match, ask } = {}) {
   validateMatch(match);
   const normalizedAsk = validateAskConfig(ask);
-  const exclusions = normalizedAsk ? [...exclude, normalizedAsk.path] : exclude;
   const auto = userAgentMatchers(userAgents).length > 0;
   if (!response?.headers || !['GET', 'HEAD'].includes(request.method)) return response;
   const url = new URL(request.url);
   const pathname = normalizePathname(url.pathname);
-  if (isExcluded(pathname, exclusions) || hasFileExtension(pathname)) return response;
+  if (isExcluded(pathname, exclude) || (normalizedAsk && matchesAskPath(pathname, normalizedAsk.path)) || hasFileExtension(pathname)) return response;
   if (match && !match(pathname)) return response;
   const vary = String(response.headers.get('Vary') || '').split(',').map(value => value.trim()).filter(Boolean);
   if (!vary.some(value => ['*', 'accept'].includes(value.toLowerCase()))) vary.push('Accept');
@@ -150,12 +149,12 @@ export function createMarkdownHandler({
   if (typeof notFound !== 'string' && typeof notFound !== 'function') throw new TypeError('notFound must be a string or a function.');
   const vary = userAgentMatchers(userAgents).length ? 'Accept, User-Agent' : 'Accept';
   const serveIndex = index !== false;
-  const effectiveExclude = normalizedAsk ? [...(exclude ?? defaultExclude), normalizedAsk.path] : exclude;
+  const effectiveExclude = exclude ?? defaultExclude;
   return async function handleMarkdown(request) {
     if (normalizedAsk && matchesAskPath(new URL(request.url).pathname, normalizedAsk.path)) {
       return proxyAskRequest(request, normalizedAsk);
     }
-    const target = resolveMarkdownRequest(request, { exclude: effectiveExclude, userAgents, match, index: serveIndex });
+    const target = resolveMarkdownRequest(request, { exclude: effectiveExclude, userAgents, match, index: serveIndex, ...(normalizedAsk ? { ask: normalizedAsk } : {}) });
     if (!target) return null;
     const context = { ...target, request };
     let body = target.index ? (typeof index === 'function' ? await index(context) : null) : await resolve(context);
