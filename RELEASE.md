@@ -2,7 +2,7 @@
 
 ## Validation completed
 
-- **Automated checks & CI:** Syntax checks, unit and local HTTP integration tests, packed-install tarball smoke checks (`npm run check`), and `npm audit --omit=dev` pass across Node.js 22, 24, and 26.
+- **Automated checks & CI:** Syntax checks, unit and local HTTP integration tests, packed-install tarball smoke checks (`npm run check`), and the production dependency audit (`npm run audit:prod`) pass across Node.js 22, 24, and 26.
 - **Static exports:** Validated against real Next.js (`output: 'export'`) and Eleventy 3.1.8 static builds, including automatic HTML conversion, custom per-page Markdown overrides, `llms.txt` generation, symlink/collision guards, and Vercel Build Output API routing.
 - **Runtime & Next.js adapters:** Validated `agent-readable/runtime`, `agent-readable/node`, `agent-readable/next`, and `agent-readable/next/server` against a production Next.js 16 App Router application—covering direct `.md` routes, `Accept` quality negotiation, query variants, `HEAD`, 404s, `/llms.txt` and `/lm.txt`, dynamic image routes, RSC headers, and final HTML `Vary: Accept` header merging via the custom-server helper.
 - **User-Agent routing & smoke test:** Verified optional `userAgents: true` routing (`curl/`, `claude-code`, `OAI-SearchBot`, and custom token lists), `q=0` opt-out, `Vary: Accept, User-Agent`, and end-to-end retrieval with the local `npm run smoke:agent` workflow.
