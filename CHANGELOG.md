@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- **Natural-language `/ask` endpoint (NLWeb).** Configure `ask: { endpoint, path?, discovery? }` to expose an NLWeb-compatible `/ask` route on your site's own origin across static Vercel builds (native external rewrite + `OPTIONS`/`405` method guards), static Netlify builds (generated streaming Edge Function proxy), Next.js App Router (`defineNextMarkdown()` proxy, `handleAsk()`, and Node `askRoute()`), Node.js HTTP servers (`createNodeMarkdownHandler`), and Web runtime (`createMarkdownHandler`, `createAskProxy`). Streaming proxies strip visitor credentials (`Cookie`, `Authorization`, `Host`) and support `GET`, `POST`, `HEAD`, `OPTIONS`, and Server-Sent Events (SSE).
+- **Site-wide Markdown headers, footers, and Ask discovery.** Configure `markdownHeader`, `markdownFooter`, and `ask.discovery` (plus `injectCustomMarkdown` for static builds) with YAML frontmatter preservation, idempotent deduplication, and `## Ask` sections in generated `llms.txt` / `llms-full.txt`. Also exported as `injectMarkdown`.
+- **Non-interactive CLI onboarding.** Add `agent-readable setup-ask --endpoint <url> [--path /ask]` and `--ask-endpoint` / `--ask-path` flags on `agent-readable init`.
+- **Live `/ask` verification.** `agent-readable check <origin>` automatically probes `/ask` when configured in `--manifest` or `agent-readable.json` (or passed via `--ask-path`), checking HTTP `200` and `text/markdown`, `application/json`, or `text/event-stream` responses with `HEAD` → `GET` → `?query=hello` fallback, while keeping `check --local` strictly offline. Also exported as `checkAsk`.
+
 ## 0.5.0
 
 - **Optional browser viewer.** Set `browserView: "pretty-markdown"` for a dark, centered, monospace view of `.md` pages in browsers. Markdown remains literal text; agent requests retain raw Markdown. Supported by runtime, Next.js, Node, Vercel, and Netlify adapters with no new dependencies.
