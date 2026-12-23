@@ -1,3 +1,42 @@
+export type AskDiscoveryPlacement = 'header' | 'footer' | 'none';
+
+export interface AskDiscoveryConfig {
+  placement?: AskDiscoveryPlacement;
+  text?: string;
+  llms?: boolean;
+}
+
+export type AskDiscoveryOption = boolean | AskDiscoveryConfig;
+
+export interface AskConfig {
+  endpoint: string;
+  path?: string;
+  discovery?: AskDiscoveryOption;
+}
+
+export interface NormalizedAskDiscovery {
+  readonly placement: AskDiscoveryPlacement;
+  readonly text?: string;
+  readonly llms: boolean;
+}
+
+export interface NormalizedAskConfig {
+  readonly endpoint: string;
+  readonly path: string;
+  readonly discovery: NormalizedAskDiscovery;
+}
+
+export interface AskProxyOptions {
+  fetch?: typeof fetch;
+}
+
+export interface InjectMarkdownOptions {
+  header?: string;
+  footer?: string;
+  ask?: NormalizedAskConfig | null;
+  origin?: string | null;
+}
+
 export interface UserAgentsConfig {
   /** Include the built-in Mintlify agent/crawler patterns and curl/. Defaults to true when using an object. */
   defaults?: boolean;
@@ -25,6 +64,7 @@ export interface MarkdownHeaderOptions {
   exclude?: readonly string[];
   userAgents?: UserAgentsOption;
   match?: MarkdownMatch;
+  ask?: AskConfig;
 }
 
 export interface MarkdownRoutingOptions extends MarkdownHeaderOptions {
@@ -53,6 +93,8 @@ export interface MarkdownHandlerOptions extends MarkdownHeaderOptions {
   origin?: string;
   cacheControl?: MarkdownCacheControl;
   notFound?: MarkdownNotFound;
+  markdownHeader?: string;
+  markdownFooter?: string;
 }
 
 export interface ResponseLike {
@@ -83,3 +125,15 @@ export function applyMarkdownHeaders<TResponse extends ResponseLike | null | und
 export function createMarkdownHandler(
   options: MarkdownHandlerOptions,
 ): (request: Request) => Promise<Response | null>;
+
+/** Create a credential-stripping streaming Web Request/Response proxy for an NLWeb Ask endpoint. */
+export function createAskProxy(
+  ask: AskConfig,
+  options?: AskProxyOptions,
+): (request: Request) => Promise<Response | null>;
+
+/** Inject optional header, footer, and Ask discovery copy while preserving YAML frontmatter. */
+export function injectMarkdown(
+  markdown: string,
+  options?: InjectMarkdownOptions,
+): string;

@@ -6,6 +6,7 @@ import { rejectSymlinks, validateConfig } from './config.js';
 import { createNetlifyHandler } from './netlify-edge.js';
 import { prefersMarkdown } from './runtime.js';
 import { parseUserAgents, markdownRejection } from './user-agents.js';
+import { proxyAskRequest } from './ask.js';
 
 export const netlifyOutput = '.netlify/agent-readable/output';
 const edgePath = '.netlify/v1/edge-functions/agent-readable.js';
@@ -19,9 +20,16 @@ export async function validateNetlifyOutput(cwd) {
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
 
-export async function writeNetlifyEdge(cwd, pages, config, llms) {
+export async function writeNetlifyEdge(cwd, pages, config, llms, ask = null) {
   const { include, exclude } = parseUserAgents(config.userAgents);
-  const source = signature + `const prefersMarkdown = ${prefersMarkdown.toString()};\nconst createNetlifyHandler = ${createNetlifyHandler.toString()};\nexport default createNetlifyHandler(${JSON.stringify(pages.map(({ route, markdown, canonical }) => ({ route, markdown, canonical })))}, ${JSON.stringify(include.map(re => [re.source, re.flags]))}, ${JSON.stringify(exclude.map(re => [re.source, re.flags]))}, ${JSON.stringify(markdownRejection)}, prefersMarkdown, ${Boolean(llms)}, ${JSON.stringify(config.browserView === 'pretty-markdown' ? browserAcceptPattern : null)});\nexport const config = { path: "/*" };\n`;
+  const askConfig = ask ? { endpoint: ask.endpoint, path: ask.path } : null;
+  const askHelper = askConfig ? `const proxyAskRequest = ${proxyAskRequest.toString()};\n` : '';
+  const source = signature
+    + `const prefersMarkdown = ${prefersMarkdown.toString()};\n`
+    + askHelper
+    + `const createNetlifyHandler = ${createNetlifyHandler.toString()};\n`
+    + `export default createNetlifyHandler(${JSON.stringify(pages.map(({ route, markdown, canonical }) => ({ route, markdown, canonical })))}, ${JSON.stringify(include.map(re => [re.source, re.flags]))}, ${JSON.stringify(exclude.map(re => [re.source, re.flags]))}, ${JSON.stringify(markdownRejection)}, prefersMarkdown, ${Boolean(llms)}, ${JSON.stringify(config.browserView === 'pretty-markdown' ? browserAcceptPattern : null)}, ${JSON.stringify(askConfig)}, ${askConfig ? 'proxyAskRequest' : 'null'});\n`
+    + `export const config = { path: "/*" };\n`;
   const file = path.join(cwd, edgePath);
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, source);

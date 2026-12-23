@@ -1,11 +1,14 @@
+import { Readable } from 'node:stream';
 import { userAgentMatchers } from './user-agents.js';
 import { createMarkdownHandler, markdownDiscovery } from './runtime.js';
+import { matchesAskPath, validateAskConfig } from './ask.js';
 
 /** Wrap an existing Node HTTP handler without replacing its routes or APIs. */
 export function createNodeMarkdownHandler({ origin, ...options }, next) {
   const base = new URL(origin);
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw new TypeError('origin must be an HTTP(S) origin.');
   if (typeof next !== 'function') throw new TypeError('next must be a Node HTTP request handler.');
+  const normalizedAsk = validateAskConfig(options.ask);
   const handle = createMarkdownHandler({ ...options, origin: base.origin });
   const exclude = options.exclude ?? ['/api', '/_next'];
   const match = options.match;
@@ -13,7 +16,8 @@ export function createNodeMarkdownHandler({ origin, ...options }, next) {
   return async function handler(req, res) {
     const url = new URL(req.url, base);
     if (url.origin !== base.origin) { res.writeHead(400); res.end(); return; }
-    if (!['GET', 'HEAD'].includes(req.method)) return next(req, res);
+    const isAsk = Boolean(normalizedAsk && matchesAskPath(url.pathname, normalizedAsk.path));
+    if (!isAsk && !['GET', 'HEAD'].includes(req.method)) return next(req, res);
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {
       if (Array.isArray(value)) value.forEach(item => headers.append(key, item));
@@ -26,16 +30,49 @@ export function createNodeMarkdownHandler({ origin, ...options }, next) {
     res.once('close', abort);
     res.once('finish', cleanup);
     res.once('close', cleanup);
-    const request = new Request(url, { method: req.method, headers, signal: controller.signal });
+    const hasBody = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    const request = new Request(url, {
+      method: req.method,
+      headers,
+      signal: controller.signal,
+      ...(hasBody ? { body: Readable.toWeb(req), duplex: 'half' } : {}),
+    });
     const response = await handle(request);
     if (response) {
       res.statusCode = response.status;
-      response.headers.forEach((value, key) => res.setHeader(key, value));
-      res.end(req.method === 'HEAD' ? undefined : Buffer.from(await response.arrayBuffer()));
+      for (const [key, value] of response.headers.entries()) {
+        if (key.toLowerCase() === 'set-cookie') continue;
+        res.setHeader(key, value);
+      }
+      const setCookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
+      if (setCookies.length) res.setHeader('set-cookie', setCookies);
+      if (req.method === 'HEAD' || !response.body) {
+        await response.body?.cancel();
+        res.end();
+        return;
+      }
+      res.flushHeaders();
+      const nodeStream = Readable.fromWeb(response.body);
+      await new Promise((resolve, reject) => {
+        const onClose = () => { nodeStream.destroy(); resolve(); };
+        res.once('close', onClose);
+        nodeStream.on('error', error => {
+          res.off('close', onClose);
+          if (controller.signal.aborted || res.destroyed) resolve();
+          else if (res.headersSent) { res.destroy(error); resolve(); }
+          else reject(error);
+        });
+        res.once('finish', () => {
+          res.off('close', onClose);
+          resolve();
+        });
+        nodeStream.pipe(res);
+      });
       return;
     }
     const pathname = url.pathname.replace(/\/$/, '') || '/';
-    const page = !pathname.split('/').pop().includes('.')
+    const page = !isAsk
+      && !pathname.split('/').pop().includes('.')
       && !exclude.some(prefix => pathname === prefix || pathname.startsWith(`${prefix.replace(/\/$/, '')}/`))
       && (!match || match(pathname));
     if (page) {

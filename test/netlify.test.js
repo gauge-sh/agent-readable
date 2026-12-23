@@ -130,3 +130,82 @@ test('pretty-markdown Netlify generated edge serves viewer only on browser .md r
   assert.equal(await head.text(), '');
   assert.match(head.headers.get('content-type'), /text\/html/);
 });
+
+test('Netlify generated edge function proxies Ask GET/POST/HEAD/OPTIONS/SSE ahead of negotiation and strips credentials', async t => {
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const received = [];
+  const upstream = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString('utf8');
+    received.push({ method: req.method, url: req.url, headers: req.headers, body });
+    if (req.url.includes('stream=1')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Set-Cookie': 'nope=1' });
+      res.write('data: first\n\n');
+      res.write('data: second\n\n');
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Set-Cookie': 'secret=1' });
+    res.end(req.method === 'HEAD' ? undefined : `# Ask ${req.method} ${body}`);
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => { upstream.closeAllConnections(); upstream.close(); });
+  const endpoint = `http://127.0.0.1:${upstream.address().port}/nlweb/ask`;
+
+  const cwd = await fixture(t);
+  const configFile = path.join(cwd, 'agent-readable.json');
+  const config = JSON.parse(await readFile(configFile, 'utf8'));
+  await writeFile(configFile, JSON.stringify({
+    ...config,
+    markdownHeader: '> Netlify header',
+    ask: { endpoint, path: '/docs/ask' },
+  }));
+  await build(cwd, { target: 'netlify' });
+
+  // Generated Markdown & llms.txt contain Ask discovery and header; checkLocal still passes.
+  const docsMd = await readFile(path.join(cwd, '.netlify/agent-readable/output/static/docs.md'), 'utf8');
+  assert.match(docsMd, /> Netlify header/);
+  assert.match(docsMd, /https:\/\/example\.com\/docs\/ask/);
+  const llms = await readFile(path.join(cwd, '.netlify/agent-readable/output/static/llms.txt'), 'utf8');
+  assert.ok(llms.indexOf('## Ask') < llms.indexOf('## Pages'));
+  assert.equal((await checkLocal(cwd, { target: 'netlify' })).ok, true);
+
+  // Import and invoke the generated self-contained edge function directly.
+  const source = await readFile(path.join(cwd, '.netlify/v1/edge-functions/agent-readable.js'), 'utf8');
+  const { default: handler } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  let nextCalls = 0;
+  const context = { next: async () => { nextCalls++; return new Response('<html>next</html>', { headers: { 'Content-Type': 'text/html' } }); } };
+
+  // POST /docs/ask/ with JSON body and sensitive headers does not call context.next().
+  const postRes = await handler(new Request('https://example.com/docs/ask/?format=markdown', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: 'session=secret', Authorization: 'Bearer tok' },
+    body: JSON.stringify({ query: 'hello' }),
+  }), context);
+  assert.equal(postRes.status, 200);
+  assert.equal(postRes.headers.get('set-cookie'), null);
+  assert.equal(await postRes.text(), '# Ask POST {"query":"hello"}');
+  assert.equal(nextCalls, 0);
+  assert.equal(received[0].headers.cookie, undefined);
+  assert.equal(received[0].headers.authorization, undefined);
+  assert.equal(received[0].url, '/nlweb/ask?format=markdown');
+
+  // SSE streaming over GET /docs/ask.
+  const sseRes = await handler(new Request('https://example.com/docs/ask?stream=1'), context);
+  assert.equal(sseRes.status, 200);
+  assert.match(sseRes.headers.get('content-type'), /text\/event-stream/);
+  assert.match(await sseRes.text(), /data: first\n\ndata: second/);
+
+  // HEAD, OPTIONS, and unsupported method.
+  const headRes = await handler(new Request('https://example.com/docs/ask', { method: 'HEAD' }), context);
+  assert.equal(headRes.status, 200);
+  assert.equal(await headRes.text(), '');
+  const optsRes = await handler(new Request('https://example.com/docs/ask', { method: 'OPTIONS' }), context);
+  assert.equal(optsRes.status, 204);
+  const delRes = await handler(new Request('https://example.com/docs/ask', { method: 'DELETE' }), context);
+  assert.equal(delRes.status, 405);
+  assert.equal(nextCalls, 0);
+});

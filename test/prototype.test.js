@@ -673,3 +673,276 @@ test('pretty-markdown static Vercel build serves browser HTML and retains raw Ma
   await writeFile(configFile, JSON.stringify({ ...config, browserView: 'invalid' }));
   await assert.rejects(build(cwd), /browserView/);
 });
+
+test('static Vercel build supports ask rewrite ordering, llms/llms-full injection, header/footer, and custom markdown toggle', async t => {
+  const cwd = await fixture(t);
+  const configPath = path.join(cwd, 'agent-readable.json');
+  const baseConfig = JSON.parse(await readFile(configPath, 'utf8'));
+  // Add an HTML page at /ask (auto-excluded) and a descendant /ask/faq (must remain included).
+  await mkdir(path.join(cwd, 'out/ask/faq'), { recursive: true });
+  await writeFile(path.join(cwd, 'out/ask/index.html'), '<main><h1>Ask page</h1></main>');
+  await writeFile(path.join(cwd, 'out/ask/faq/index.html'), '<main><h1>Ask FAQ</h1><p>How to use Ask.</p></main>');
+  await mkdir(path.join(cwd, 'agent-content'), { recursive: true });
+  await writeFile(path.join(cwd, 'agent-content/docs.md'), '---\ntitle: Custom Docs\n---\n\n# Custom Docs\n\nHand-written guide.\n');
+  await writeFile(path.join(cwd, 'vercel.json'), JSON.stringify({
+    redirects: [{ source: '/legacy', destination: '/docs/', statusCode: 301 }],
+    headers: [{ source: '/(.*)', headers: [{ key: 'X-Site', value: '1' }] }],
+  }));
+
+  await writeFile(configPath, JSON.stringify({
+    ...baseConfig,
+    userAgents: true,
+    trailingSlash: true,
+    llmsFull: true,
+    markdownHeader: '> Site-wide Markdown header',
+    markdownFooter: '> Site-wide Markdown footer',
+    markdown: { '/docs': 'agent-content/docs.md' },
+    ask: { endpoint: 'https://ask.example.com/ask' },
+  }, null, 2));
+
+  const manifest = await build(cwd);
+  assert.deepEqual(manifest.ask, {
+    path: '/ask',
+    endpoint: 'https://ask.example.com/ask',
+    discovery: { placement: 'header', llms: true },
+  });
+  assert.ok(manifest.skipped.includes('/ask'));
+  assert.ok(!manifest.pages.some(p => p.route === '/ask'));
+  assert.ok(manifest.pages.some(p => p.route === '/ask/faq'), 'descendant pages under ask.path must not be excluded');
+
+  const output = path.join(cwd, '.vercel/output');
+  // Verify Vercel route ordering: redirects -> ask rewrite -> headers -> negotiation -> trailingSlash 308.
+  const { routes } = JSON.parse(await readFile(path.join(output, 'config.json'), 'utf8'));
+  const redirectIdx = routes.findIndex(r => r.src === '^/legacy$');
+  const askIdx = routes.findIndex(r => r.src === '^/ask/?$');
+  const headerIdx = routes.findIndex(r => r.headers?.['X-Site'] === '1');
+  const negotiationIdx = routes.findIndex(r => r.dest === '/$1.md');
+  const trailingSlashIdx = routes.findIndex(r => r.status === 308 && r.headers?.Location === '/$1/');
+  assert.ok(redirectIdx >= 0 && askIdx > redirectIdx, 'ask rewrite must come after vercel.json redirects');
+  assert.ok(headerIdx > askIdx, 'ask rewrite must come before vercel.json headers');
+  assert.ok(negotiationIdx > askIdx, 'ask rewrite must come before Markdown negotiation');
+  assert.ok(trailingSlashIdx > askIdx, 'ask rewrite must come before trailingSlash 308 redirect');
+  assert.deepEqual(routes[askIdx], {
+    src: '^/ask/?$',
+    methods: ['GET', 'POST', 'HEAD'],
+    dest: 'https://ask.example.com/ask',
+  });
+  assert.deepEqual(routes[askIdx + 1], {
+    src: '^/ask/?$',
+    methods: ['OPTIONS'],
+    status: 204,
+    headers: { Allow: 'GET, POST, HEAD, OPTIONS', 'Cache-Control': 'no-store' },
+  });
+  assert.deepEqual(routes[askIdx + 2], {
+    src: '^/ask/?$',
+    status: 405,
+    headers: { Allow: 'GET, POST, HEAD, OPTIONS', 'Cache-Control': 'no-store' },
+  });
+  assert.ok(headerIdx > askIdx + 2, 'ask method guards must come before vercel.json headers');
+  assert.ok(trailingSlashIdx > askIdx + 2, 'ask method guards must come before trailingSlash 308 redirect');
+
+  // Verify OPTIONS (204) and non-allowed methods (405) on /ask and /ask/ beat trailingSlash: true redirects.
+  const siteWithAsk = await serveArtifact(t, cwd);
+  for (const askPath of ['/ask', '/ask/']) {
+    const optsRes = await fetch(`${siteWithAsk}${askPath}`, { method: 'OPTIONS', redirect: 'manual' });
+    assert.equal(optsRes.status, 204, `OPTIONS ${askPath}`);
+    assert.equal(optsRes.headers.get('allow'), 'GET, POST, HEAD, OPTIONS');
+    assert.equal(optsRes.headers.get('cache-control'), 'no-store');
+    for (const method of ['DELETE', 'PUT']) {
+      const denied = await fetch(`${siteWithAsk}${askPath}`, { method, redirect: 'manual' });
+      assert.equal(denied.status, 405, `${method} ${askPath}`);
+      assert.equal(denied.headers.get('allow'), 'GET, POST, HEAD, OPTIONS');
+      assert.equal(denied.headers.get('cache-control'), 'no-store');
+    }
+  }
+  // nonRootPagePattern auto-excludes exact /ask without excluding descendants like /ask/faq.
+  const nonRootPattern = new RegExp(routes[negotiationIdx].src);
+  assert.equal(nonRootPattern.test('/ask'), false);
+  assert.equal(nonRootPattern.test('/ask/'), false);
+  assert.equal(nonRootPattern.test('/ask/faq'), true);
+  assert.equal(nonRootPattern.test('/ask/faq/'), true);
+  assert.equal(nonRootPattern.test('/docs'), true);
+
+  // Generated HTML page Markdown has frontmatter preserved at byte 0, header, Ask discovery, footer.
+  const homeMd = await readFile(path.join(output, 'static/index.md'), 'utf8');
+  assert.match(homeMd, /^---\n[\s\S]*?\n---\n\n> Site-wide Markdown header\n\n> Ask questions about this site.*https:\/\/example\.com\/ask/);
+  assert.match(homeMd, /> Site-wide Markdown footer\n$/);
+
+  // Custom .md override receives injection by default (injectCustomMarkdown defaults to true).
+  const customMd = await readFile(path.join(output, 'static/docs.md'), 'utf8');
+  assert.match(customMd, /^---\ntitle: Custom Docs\n---\n\n> Site-wide Markdown header\n\n> Ask questions about this site.*https:\/\/example\.com\/ask/);
+  assert.match(customMd, /> Site-wide Markdown footer\n$/);
+
+  // Human HTML is untouched (no Ask discovery or Markdown header/footer).
+  const homeHtml = await readFile(path.join(output, 'static/index.html'), 'utf8');
+  assert.doesNotMatch(homeHtml, /Site-wide Markdown|ask\.example\.com|Ask questions about this site/);
+
+  // Generated llms.txt has ## Ask above ## Pages.
+  const llms = await readFile(path.join(output, 'static/llms.txt'), 'utf8');
+  const askSectionIdx = llms.indexOf('## Ask');
+  const pagesSectionIdx = llms.indexOf('## Pages');
+  assert.ok(askSectionIdx > 0 && pagesSectionIdx > askSectionIdx);
+  assert.match(llms, /https:\/\/example\.com\/ask/);
+
+  // llms-full.txt includes Ask once at the top with zero per-page repetition.
+  const llmsFull = await readFile(path.join(output, 'static/llms-full.txt'), 'utf8');
+  assert.equal((llmsFull.match(/## Ask/g) || []).length, 1);
+  assert.equal((llmsFull.match(/Site-wide Markdown header/g) || []).length, 0);
+  assert.equal((llmsFull.match(/Site-wide Markdown footer/g) || []).length, 0);
+  assert.equal((llmsFull.match(/Ask questions about this site/g) || []).length, 0);
+
+  // Existing checkLocal still passes for all generated pages.
+  const { checkLocal } = await import('../src/index.js');
+  assert.equal((await checkLocal(cwd)).ok, true);
+
+  // Deduplication on custom .md page that already mentions the Ask URL.
+  await writeFile(path.join(cwd, 'agent-content/docs.md'), '# Custom Docs\n\nAsk at https://example.com/ask.\n');
+  await build(cwd);
+  const dedupedCustom = await readFile(path.join(output, 'static/docs.md'), 'utf8');
+  assert.equal((dedupedCustom.match(/https:\/\/example\.com\/ask/g) || []).length, 1);
+  assert.match(dedupedCustom, /> Site-wide Markdown header/);
+
+  // injectCustomMarkdown: false keeps custom .md verbatim while still decorating HTML-converted pages.
+  await writeFile(path.join(cwd, 'agent-content/docs.md'), '# Verbatim Custom\n');
+  await writeFile(configPath, JSON.stringify({
+    ...baseConfig,
+    markdownHeader: '> Site-wide Markdown header',
+    markdownFooter: '> Site-wide Markdown footer',
+    injectCustomMarkdown: false,
+    markdown: { '/docs': 'agent-content/docs.md' },
+    ask: { endpoint: 'https://ask.example.com/ask' },
+  }, null, 2));
+  await build(cwd);
+  assert.equal(await readFile(path.join(output, 'static/docs.md'), 'utf8'), '# Verbatim Custom\n');
+  assert.match(await readFile(path.join(output, 'static/index.md'), 'utf8'), /> Site-wide Markdown header/);
+
+  // Custom llms.txt (llms: false) is never touched.
+  const customLlms = '# Custom llms index\n\nKeep verbatim.\n';
+  await writeFile(path.join(cwd, 'out/llms.txt'), customLlms);
+  await writeFile(configPath, JSON.stringify({
+    ...baseConfig,
+    llms: false,
+    ask: { endpoint: 'https://ask.example.com/ask' },
+  }, null, 2));
+  await build(cwd);
+  assert.equal(await readFile(path.join(output, 'static/llms.txt'), 'utf8'), customLlms);
+
+  // Markdown override route colliding with ask.path fails validation cleanly.
+  await writeFile(configPath, JSON.stringify({
+    ...baseConfig,
+    llms: false,
+    markdown: { '/ask': 'agent-content/docs.md' },
+    ask: { endpoint: 'https://ask.example.com/ask' },
+  }, null, 2));
+  await assert.rejects(build(cwd), /conflicts with ask\.path/);
+
+  // discovery: false keeps /ask route while omitting Ask discovery from pages, llms.txt, and llms-full.txt.
+  await rm(path.join(cwd, 'out/llms.txt'));
+  await writeFile(configPath, JSON.stringify({
+    ...baseConfig,
+    llms: true,
+    llmsFull: true,
+    ask: { endpoint: 'https://ask.example.com/ask', discovery: false },
+  }, null, 2));
+  await build(cwd);
+  assert.doesNotMatch(await readFile(path.join(output, 'static/index.md'), 'utf8'), /https:\/\/example\.com\/ask/);
+  assert.doesNotMatch(await readFile(path.join(output, 'static/llms.txt'), 'utf8'), /## Ask/);
+  assert.doesNotMatch(await readFile(path.join(output, 'static/llms-full.txt'), 'utf8'), /## Ask/);
+  const routesNoDiscovery = JSON.parse(await readFile(path.join(output, 'config.json'), 'utf8')).routes;
+  assert.ok(routesNoDiscovery.some(r => r.src === '^/ask/?$' && r.dest === 'https://ask.example.com/ask'));
+
+  // discovery: { placement: 'footer', llms: false } injects footer on pages only.
+  await writeFile(configPath, JSON.stringify({
+    ...baseConfig,
+    llms: true,
+    llmsFull: true,
+    ask: { endpoint: 'https://ask.example.com/ask', discovery: { placement: 'footer', llms: false } },
+  }, null, 2));
+  await build(cwd);
+  assert.match(await readFile(path.join(output, 'static/index.md'), 'utf8'), /https:\/\/example\.com\/ask.*\n$/);
+  assert.doesNotMatch(await readFile(path.join(output, 'static/llms.txt'), 'utf8'), /## Ask/);
+  assert.doesNotMatch(await readFile(path.join(output, 'static/llms-full.txt'), 'utf8'), /## Ask/);
+});
+
+test('non-interactive CLI onboarding flags init --ask-endpoint/--ask-path and setup-ask work and emit self-correcting errors', async t => {
+  const cwd = await mkdtemp(path.join(tmpdir(), 'agent-readable-cli-ask-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const cli = new URL('../src/cli.js', import.meta.url).pathname;
+
+  // Self-correcting errors on init.
+  const wrongFlagInit = spawnSync(process.execPath, [cli, 'init', '--cwd', cwd, '--site', 'https://example.com', '--endpoint', 'https://ask.example.com/ask'], { encoding: 'utf8' });
+  assert.equal(wrongFlagInit.status, 1);
+  assert.match(wrongFlagInit.stderr, /--ask-endpoint/);
+
+  const orphanPathInit = spawnSync(process.execPath, [cli, 'init', '--cwd', cwd, '--site', 'https://example.com', '--ask-path', '/v1/ask'], { encoding: 'utf8' });
+  assert.equal(orphanPathInit.status, 1);
+  assert.match(orphanPathInit.stderr, /--ask-endpoint/);
+
+  // Actionable ENOENT hints before agent-readable.json exists.
+  for (const args of [
+    ['setup-netlify', '--cwd', cwd, '--build-command', 'npm run build'],
+    ['setup-vercel', '--cwd', cwd, '--build-command', 'npm run build'],
+    ['setup-ask', '--cwd', cwd, '--endpoint', 'https://ask.example.com/ask'],
+    ['build', '--cwd', cwd],
+  ]) {
+    const missingCfg = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+    assert.equal(missingCfg.status, 1, args.join(' '));
+    assert.match(missingCfg.stderr, /agent-readable\.json not found.*agent-readable init/, args.join(' '));
+    assert.doesNotMatch(missingCfg.stderr, /ENOENT/, args.join(' '));
+  }
+
+  // Non-interactive init with --ask-endpoint and --ask-path.
+  execFileSync(process.execPath, [
+    cli, 'init', '--cwd', cwd,
+    '--site', 'https://example.com',
+    '--input', 'out',
+    '--ask-endpoint', 'https://ask.example.com/ask',
+    '--ask-path', '/docs/ask',
+  ], { encoding: 'utf8' });
+  const initialConfig = JSON.parse(await readFile(path.join(cwd, 'agent-readable.json'), 'utf8'));
+  assert.deepEqual(initialConfig.ask, {
+    endpoint: 'https://ask.example.com/ask',
+    path: '/docs/ask',
+  });
+
+  // Actionable EEXIST hint when running init again on an existing project.
+  const duplicateInit = spawnSync(process.execPath, [cli, 'init', '--cwd', cwd, '--site', 'https://example.com'], { encoding: 'utf8' });
+  assert.equal(duplicateInit.status, 1);
+  assert.match(duplicateInit.stderr, /agent-readable\.json already exists.*setup-ask/);
+  assert.doesNotMatch(duplicateInit.stderr, /EEXIST/);
+
+  // Self-correcting errors on setup-ask.
+  const missingEndpoint = spawnSync(process.execPath, [cli, 'setup-ask', '--cwd', cwd], { encoding: 'utf8' });
+  assert.equal(missingEndpoint.status, 1);
+  assert.match(missingEndpoint.stderr, /--endpoint/);
+
+  const wrongFlagSetup = spawnSync(process.execPath, [cli, 'setup-ask', '--cwd', cwd, '--ask-endpoint', 'https://ask2.example.com/ask'], { encoding: 'utf8' });
+  assert.equal(wrongFlagSetup.status, 1);
+  assert.match(wrongFlagSetup.stderr, /--endpoint/);
+
+  const multiPathSetup = spawnSync(process.execPath, [cli, 'setup-ask', '--cwd', cwd, '--endpoint', 'https://ask2.example.com/ask', '--path', '/a', '--path', '/b'], { encoding: 'utf8' });
+  assert.equal(multiPathSetup.status, 1);
+  assert.match(multiPathSetup.stderr, /at most one --path/);
+
+  const invalidPathSetup = spawnSync(process.execPath, [cli, 'setup-ask', '--cwd', cwd, '--endpoint', 'https://ask2.example.com/ask', '--path', '/'], { encoding: 'utf8' });
+  assert.equal(invalidPathSetup.status, 1);
+  assert.match(invalidPathSetup.stderr, /ask\.path/);
+
+  // setup-ask updates endpoint & path while preserving existing discovery settings.
+  await writeFile(path.join(cwd, 'agent-readable.json'), JSON.stringify({
+    ...initialConfig,
+    ask: { ...initialConfig.ask, discovery: { placement: 'footer' } },
+  }, null, 2));
+  const out = execFileSync(process.execPath, [
+    cli, 'setup-ask', '--cwd', cwd,
+    '--endpoint', 'https://new-ask.example.com/ask',
+    '--path', '/ask',
+  ], { encoding: 'utf8' });
+  assert.match(out, /Configured Ask endpoint/);
+  const updatedConfig = JSON.parse(await readFile(path.join(cwd, 'agent-readable.json'), 'utf8'));
+  assert.deepEqual(updatedConfig.ask, {
+    endpoint: 'https://new-ask.example.com/ask',
+    path: '/ask',
+    discovery: { placement: 'footer' },
+  });
+});

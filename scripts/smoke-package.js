@@ -15,6 +15,7 @@ try {
   }
   assert.ok(packed.files.some(file => file.path === 'docs/next.md'));
   assert.ok(packed.files.some(file => file.path === 'docs/netlify.md'));
+  assert.ok(packed.files.some(file => file.path === 'docs/ask.md'));
   for (const file of packed.files) assert.match(file.path, /^(src\/|docs\/[^/]+\.md$|README\.md$|LICENSE$|package\.json$)/);
   await writeFile(path.join(cwd, 'package.json'), '{"private":true,"type":"module"}');
   npm(['install', '--dry-run=false', '--ignore-scripts', '--no-audit', '--no-fund', path.join(cwd, packed.filename)], { cwd });
@@ -39,8 +40,11 @@ try {
   await writeFile(configPath, JSON.stringify({ ...config, markdown: { '/': 'custom.md' } }));
   run(['build']);
   assert.equal(await readFile(path.join(cwd, '.vercel/output/static/index.md'), 'utf8'), '# A custom agent workflow\n');
-  execFileSync(process.execPath, ['--input-type=module', '-e', 'import { build, check, setupVercel } from "agent-readable"; if (![build,check,setupVercel].every(v => typeof v === "function")) process.exit(1);'], { cwd });
-  execFileSync(process.execPath, ['--input-type=module', '-e', 'import { createMarkdownHandler, applyMarkdownHeaders } from "agent-readable/runtime"; const handler = createMarkdownHandler({ resolve: ({ searchParams }) => "# " + searchParams.get("q") }); const response = await handler(new Request("https://example.com/index.md?q=runtime")); if (await response.text() !== "# runtime" || typeof applyMarkdownHeaders !== "function") process.exit(1);'], { cwd });
+  execFileSync(process.execPath, ['--input-type=module', '-e', 'import { build, check, checkAsk, setupVercel, setupAsk, createAskProxy, injectMarkdown } from "agent-readable"; if (![build,check,checkAsk,setupVercel,setupAsk,createAskProxy,injectMarkdown].every(v => typeof v === "function")) process.exit(1);'], { cwd });
+  execFileSync(process.execPath, ['--input-type=module', '-e', 'import { createMarkdownHandler, applyMarkdownHeaders, createAskProxy, injectMarkdown } from "agent-readable/runtime"; const handler = createMarkdownHandler({ resolve: ({ searchParams }) => "# " + searchParams.get("q") }); const response = await handler(new Request("https://example.com/index.md?q=runtime")); if (await response.text() !== "# runtime" || ![applyMarkdownHeaders, createAskProxy, injectMarkdown].every(v => typeof v === "function")) process.exit(1);'], { cwd });
+  run(['setup-ask', '--endpoint', 'https://ask.example.com/ask']);
+  run(['build']);
+  assert.match(await readFile(path.join(cwd, '.vercel/output/static/llms.txt'), 'utf8'), /## Ask/);
   execFileSync(process.execPath, ['--input-type=module', '-e', 'import { createNodeMarkdownHandler } from "agent-readable/node"; if (typeof createNodeMarkdownHandler !== "function") process.exit(1);'], { cwd });
   execFileSync(process.execPath, ['--input-type=module', '-e', 'import { createNextMarkdownProxy, createNextMarkdownRoute, createNextMarkdownTester, defineNextMarkdown, applyMarkdownHeaders } from "agent-readable/next"; import { createNextMarkdownServer } from "agent-readable/next/server"; if (![createNextMarkdownProxy, createNextMarkdownRoute, createNextMarkdownTester, defineNextMarkdown, applyMarkdownHeaders, createNextMarkdownServer].every(value => typeof value === "function")) process.exit(1);'], { cwd });
   run(['setup-netlify', '--build-command', 'npm run build:site']);

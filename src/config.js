@@ -2,15 +2,20 @@ import { validateBrowserView } from './pretty-markdown.js';
 import path from 'node:path';
 import { userAgentMatchers } from './user-agents.js';
 import { lstat } from 'node:fs/promises';
+import { validateAskConfig } from './ask.js';
 
 export function validateConfig(config, cwd) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('agent-readable.json must contain an object.');
-  const allowed = ['browserView', 'target', 'site', 'input', 'contentSelector', 'excludeSelectors', 'exclude', 'llms', 'llmsFull', 'markdown', 'attribution', 'userAgents', 'trailingSlash'];
+  const allowed = ['browserView', 'target', 'site', 'input', 'contentSelector', 'excludeSelectors', 'exclude', 'llms', 'llmsFull', 'markdown', 'attribution', 'userAgents', 'trailingSlash', 'ask', 'markdownHeader', 'markdownFooter', 'injectCustomMarkdown'];
   for (const key of Object.keys(config)) if (!allowed.includes(key)) throw new Error(`Unknown configuration option: ${key}`);
   if (config.target !== undefined && !['vercel', 'netlify'].includes(config.target)) throw new Error('target must be vercel or netlify.');
   validateBrowserView(config.browserView);
   userAgentMatchers(config.userAgents);
   if (config.trailingSlash !== undefined && typeof config.trailingSlash !== 'boolean') throw new Error('trailingSlash must be a boolean.');
+  const ask = validateAskConfig(config.ask);
+  if (config.markdownHeader !== undefined && (typeof config.markdownHeader !== 'string' || !config.markdownHeader.trim())) throw new Error('markdownHeader must be a nonempty Markdown string.');
+  if (config.markdownFooter !== undefined && (typeof config.markdownFooter !== 'string' || !config.markdownFooter.trim())) throw new Error('markdownFooter must be a nonempty Markdown string.');
+  if (config.injectCustomMarkdown !== undefined && typeof config.injectCustomMarkdown !== 'boolean') throw new Error('injectCustomMarkdown must be a boolean.');
   const site = new URL(config.site);
   if (!['http:', 'https:'].includes(site.protocol) || site.pathname !== '/' || site.search || site.hash || site.username || site.password) throw new Error('site must be an HTTP(S) origin.');
   const input = config.input ?? 'out';
@@ -40,7 +45,16 @@ export function validateConfig(config, cwd) {
       markdown.set(normalized, { path: source, file: relativeSource.split(path.sep).join('/') });
     }
   }
-  return { site, input: resolved, markdown };
+  if (ask && markdown.has(ask.path)) throw new Error(`Markdown override route ${ask.path} conflicts with ask.path.`);
+  return {
+    site,
+    input: resolved,
+    markdown,
+    ask,
+    markdownHeader: config.markdownHeader,
+    markdownFooter: config.markdownFooter,
+    injectCustomMarkdown: config.injectCustomMarkdown ?? true,
+  };
 }
 
 // Check every existing path component, including the export root and .vercel.

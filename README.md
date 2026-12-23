@@ -33,6 +33,7 @@ Available on [npm](https://www.npmjs.com/package/agent-readable) (`npm install -
 | Matching coding agent or crawler opens `/pricing` *(with `userAgents: true`)* | Markdown for `/pricing` automatically |
 | Agent fetches `/index.md` | Markdown for the homepage |
 | Agent fetches `/llms.txt` | Generated or custom site-wide Markdown index |
+| Agent queries `/ask?query=...` or `POST /ask` *(with `ask` configured)* | Proxied or rewritten to your NLWeb Ask endpoint |
 
 ## Quickstart
 
@@ -111,6 +112,45 @@ Conversion selects `main`, `article`, or `[role="main"]` by default. If your pag
 
 See [custom Markdown](https://github.com/gauge-sh/agent-readable/blob/main/docs/custom-markdown.md) for route rules, examples, and verification behavior.
 
+## Natural-language `/ask` endpoint (NLWeb) and Markdown headers/footers
+
+Configure `ask` to expose an NLWeb-compatible `/ask` endpoint on your site's own origin and automatically advertise it in Markdown pages and generated `llms.txt`. You can also configure plain site-wide `markdownHeader` and `markdownFooter` strings independently.
+
+`agent-readable` works with any NLWeb-compatible `/ask` backend you host. If you prefer not to build and operate your own indexing and query backend, you can create a hosted Website Agent with [Gauge](https://www.withgauge.com/agents) and point `ask.endpoint` at it.
+
+### Static sites (non-interactive CLI)
+
+```sh
+# New project with /ask
+npx --no-install agent-readable init \
+  --site https://example.com \
+  --input out \
+  --ask-endpoint https://ask.example.com/ask
+
+# Or add /ask to an existing agent-readable.json
+npx --no-install agent-readable setup-ask \
+  --endpoint https://ask.example.com/ask
+
+npm run build
+npx --no-install agent-readable build
+```
+
+- **Vercel static:** emits a native external rewrite (`^/ask/?$` for `GET`, `POST`, `HEAD`) in `.vercel/output/config.json`—no extra Edge Function.
+- **Netlify static:** wires the credential-stripping streaming proxy into the generated Netlify Edge Function.
+- **Next.js App Router:** pass `ask: { endpoint: 'https://ask.example.com/ask' }` to `defineNextMarkdown()`. Standalone `markdown.proxy(NextResponse)` handles `/ask` automatically; composed proxies call `await markdown.handleAsk(request)`; Node.js route handlers can export `markdown.askRoute()`.
+- **Node.js / Web runtime:** pass `ask: { endpoint: 'https://ask.example.com/ask' }` (and optional `markdownHeader` / `markdownFooter`) to `createNodeMarkdownHandler()` or `createMarkdownHandler()`.
+
+### Smoke test
+
+Run `agent-readable check` against your live origin (it automatically verifies `/ask` when configured in `agent-readable.json` or `--manifest`, or pass `--ask-path /ask`), or test the endpoint directly with `curl`:
+
+```sh
+npx --no-install agent-readable check https://example.com
+curl "https://example.com/ask?format=markdown&query=How+do+I+get+started"
+```
+
+See the [Ask & Markdown injection guide](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md) for per-host setup, `discovery` customization, `markdownHeader`/`markdownFooter`, `injectCustomMarkdown`, and Next.js trailing-slash notes.
+
 ## Automatic User-Agent routing
 
 Many coding agents and AI crawlers fetch regular page URLs without appending `.md` or sending `Accept: text/markdown`. Setting `userAgents: true` enables automatic User-Agent negotiation so matching agents receive Markdown on normal URLs while browsers still receive HTML.
@@ -163,6 +203,7 @@ Use public HTML exports for static builds. Excluding a route skips its Markdown 
 - [Next.js](https://github.com/gauge-sh/agent-readable/blob/main/docs/next.md): reusable Proxy, route, and custom-server adapters.
 - [Existing servers](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md): Node integration, Web adapter contract, and runtime options.
 - [Custom Markdown](https://github.com/gauge-sh/agent-readable/blob/main/docs/custom-markdown.md): override individual routes with agent-specific Markdown.
+- [Ask endpoint & Markdown headers/footers](https://github.com/gauge-sh/agent-readable/blob/main/docs/ask.md): NLWeb `/ask` routing, discovery injection, non-interactive CLI flags, and site-wide Markdown headers/footers.
 - [Verification](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md): verify live or local routes and diagnose common failures.
 - [Release checklist](https://github.com/gauge-sh/agent-readable/blob/main/RELEASE.md) and [changelog](https://github.com/gauge-sh/agent-readable/blob/main/CHANGELOG.md): validation evidence and release status.
 

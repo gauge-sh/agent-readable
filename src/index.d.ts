@@ -1,4 +1,4 @@
-import type { UserAgentsOption } from './runtime.js';
+import type { AskConfig, NormalizedAskConfig, UserAgentsOption } from './runtime.js';
 
 export {
   prefersMarkdown,
@@ -6,6 +6,8 @@ export {
   markdownDiscovery,
   applyMarkdownHeaders,
   createMarkdownHandler,
+  createAskProxy,
+  injectMarkdown,
 } from './runtime.js';
 
 export type * from './runtime.js';
@@ -25,6 +27,11 @@ export interface AgentReadableConfig {
   userAgents?: UserAgentsOption;
   trailingSlash?: boolean;
   markdown?: Record<string, string>;
+  ask?: AskConfig;
+  markdownHeader?: string;
+  markdownFooter?: string;
+  /** Whether markdownHeader, markdownFooter, and Ask discovery inject into custom .md overrides. Defaults to true. */
+  injectCustomMarkdown?: boolean;
 }
 
 export interface BuildManifestPage {
@@ -41,6 +48,7 @@ export interface BuildManifest {
   target?: 'vercel' | 'netlify';
   version: number;
   site: string;
+  ask?: NormalizedAskConfig;
   pages: BuildManifestPage[];
   skipped: string[];
 }
@@ -80,6 +88,7 @@ export interface RoutesForOptions {
   headers?: readonly VercelRoute[];
   llms?: boolean;
   llmsFull?: boolean;
+  ask?: AskConfig;
 }
 
 export interface ConvertResult {
@@ -103,12 +112,14 @@ export interface CheckPageResult {
 export interface CheckResult {
   ok: boolean;
   pages: CheckPageResult[];
+  ask?: CheckPageResult;
 }
 
 export interface CheckOptions {
-  manifest?: Pick<BuildManifest, 'pages'>;
+  manifest?: Pick<BuildManifest, 'pages'> & { ask?: Pick<NormalizedAskConfig, 'path'> };
   skipHeadingCheck?: boolean;
   headers?: Record<string, string>;
+  askPath?: string | false;
 }
 
 export interface CheckLocalOptions {
@@ -140,7 +151,27 @@ export interface VercelConfig {
   [key: string]: unknown;
 }
 
-export function init(cwd: string, site: string, input?: string): Promise<AgentReadableConfig>;
+export interface InitOptions {
+  askEndpoint?: string;
+  askPath?: string;
+}
+
+export interface SetupAskOptions {
+  endpoint: string;
+  path?: string;
+}
+
+export function init(
+  cwd: string,
+  site: string,
+  input?: string,
+  options?: InitOptions,
+): Promise<AgentReadableConfig>;
+
+export function setupAsk(
+  cwd: string,
+  options: SetupAskOptions,
+): Promise<AgentReadableConfig>;
 
 export function build(cwd: string, options?: { target?: 'vercel' | 'netlify' }): Promise<BuildManifest>;
 
@@ -164,6 +195,11 @@ export function stripAgentOnly(html: string): string;
 export function checkPage(
   url: string,
   options?: { skipHeadingCheck?: boolean; headers?: Record<string, string> },
+): Promise<CheckPageResult>;
+
+export function checkAsk(
+  url: string,
+  options?: { headers?: Record<string, string> },
 ): Promise<CheckPageResult>;
 
 export function check(

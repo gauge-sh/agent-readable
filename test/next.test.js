@@ -299,3 +299,129 @@ test('createNextMarkdownTester runs proxy and route using Next.js middleware hea
   assert.equal(redirectRes.status, 307);
   assert.equal(redirectRes.headers.get('location'), '/sign-in');
 });
+
+test('defineNextMarkdown supports ask proxy, handleAsk, askRoute, Markdown injection, and sync rewrite', async t => {
+  const { createServer } = await import('node:http');
+  const received = [];
+  const upstream = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString('utf8');
+    received.push({ method: req.method, url: req.url, headers: req.headers, body });
+    res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Set-Cookie': 'drop=1' });
+    res.end(req.method === 'HEAD' ? undefined : `Answer:${req.method}:${body}`);
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => { upstream.closeAllConnections(); upstream.close(); });
+  const endpoint = `http://127.0.0.1:${upstream.address().port}/ask`;
+
+  // Without ask: rewrite() is synchronous, handleAsk returns null, askRoute() throws.
+  const withoutAsk = defineNextMarkdown();
+  const syncRewrite = withoutAsk.rewrite(NextResponse, request('/docs.md'));
+  assert.equal(typeof syncRewrite?.then, 'undefined');
+  assert.equal(syncRewrite.url.pathname, '/api/markdown');
+  assert.equal(await withoutAsk.handleAsk(request('/ask')), null);
+  assert.throws(() => withoutAsk.askRoute(), /Configure ask/);
+
+  // With ask configured:
+  const md = defineNextMarkdown({
+    ask: { endpoint, path: '/ask' },
+  });
+  assert.equal(md.options.ask.endpoint, endpoint);
+  assert.equal(md.options.ask.path, '/ask');
+  assert.throws(() => md.route({ resolve: () => '# Hi', ask: { endpoint } }), /defineNextMarkdown/);
+
+  const applyOverrideHeaders = (headers, init) => {
+    if (!init?.request?.headers) return;
+    const keys = [];
+    for (const [key, value] of init.request.headers.entries()) {
+      headers.set(`x-middleware-request-${key}`, value);
+      keys.push(key);
+    }
+    headers.set('x-middleware-override-headers', keys.join(','));
+  };
+  const RealLikeNextResponse = {
+    rewrite(destination, init) {
+      const headers = new Headers(init?.headers);
+      headers.set('x-middleware-rewrite', String(destination));
+      applyOverrideHeaders(headers, init);
+      return new Response(null, { status: 200, headers });
+    },
+    next(init) {
+      const headers = new Headers(init?.headers);
+      headers.set('x-middleware-next', '1');
+      applyOverrideHeaders(headers, init);
+      return new Response(null, { status: 200, headers });
+    },
+  };
+
+  const mdRoute = md.route({
+    origin: 'https://example.com',
+    markdownHeader: '> Next header',
+    markdownFooter: '> Next footer',
+    resolve: ({ pathname }) => pathname === '/docs' ? '---\ntitle: Docs\n---\n\n# Docs\n' : null,
+  });
+
+  // Standalone proxy through createNextMarkdownTester handles Ask POST/GET/HEAD/OPTIONS and Markdown injection.
+  const runStandalone = createNextMarkdownTester({
+    proxy: md.proxy(RealLikeNextResponse),
+    route: mdRoute,
+    fallback: () => new Response('<html>Docs</html>', { headers: { 'Content-Type': 'text/html' } }),
+  });
+
+  const askPost = await runStandalone('https://example.com/ask/?format=markdown', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: 'sid=secret', Authorization: 'Bearer secret' },
+    body: JSON.stringify({ query: 'auth' }),
+  });
+  assert.equal(askPost.status, 200);
+  assert.equal(askPost.headers.get('set-cookie'), null);
+  assert.equal(await askPost.text(), 'Answer:POST:{"query":"auth"}');
+  assert.equal(received[0].headers.cookie, undefined);
+  assert.equal(received[0].headers.authorization, undefined);
+
+  const askOpts = await runStandalone('https://example.com/ask', { method: 'OPTIONS' });
+  assert.equal(askOpts.status, 204);
+
+  const askPut = await runStandalone('https://example.com/ask', { method: 'PUT', body: '{}' });
+  assert.equal(askPut.status, 405);
+
+  // Markdown page gets header, Ask discovery, and footer.
+  const docsMd = await runStandalone('https://example.com/docs', { headers: { Accept: 'text/markdown' } });
+  const docsBody = await docsMd.text();
+  assert.match(docsBody, /^---\ntitle: Docs\n---\n\n> Next header\n\n> Ask questions about this site.*https:\/\/example\.com\/ask/);
+  assert.match(docsBody, /> Next footer\n$/);
+
+  // Composed proxy using handleAsk + sync rewrite + applyHeaders.
+  const runComposed = createNextMarkdownTester({
+    proxy: async req => {
+      const askRes = await md.handleAsk(req);
+      if (askRes) return askRes;
+      const rewritten = md.rewrite(RealLikeNextResponse, req);
+      if (rewritten) return rewritten;
+      return md.applyHeaders(req, RealLikeNextResponse.next());
+    },
+    route: mdRoute,
+    fallback: () => new Response('<html>HTML</html>', { headers: { 'Content-Type': 'text/html' } }),
+  });
+  const composedAsk = await runComposed('https://example.com/ask?query=hello');
+  assert.equal(composedAsk.status, 200);
+  assert.equal(await composedAsk.text(), 'Answer:GET:');
+
+  // Optional askRoute() for app/ask/route.ts.
+  const askRouteHandler = md.askRoute();
+  const routeRes = await askRouteHandler(new Request('https://example.com/ask?query=direct', { method: 'POST', body: '{"query":"direct"}' }));
+  assert.equal(routeRes.status, 200);
+  assert.equal(await routeRes.text(), 'Answer:POST:{"query":"direct"}');
+
+  // /ask is auto-excluded from rewrite and applyHeaders, while descendant pages like /ask/faq stay enabled.
+  assert.equal(md.rewrite(NextResponse, request('/ask', 'text/markdown')), null);
+  assert.equal(md.rewrite(NextResponse, request('/ask.md')), null);
+  assert.equal(md.rewrite(NextResponse, request('/ask/faq', 'text/markdown'))?.url?.pathname, '/api/markdown');
+  const askHtmlHeaderRes = md.applyHeaders(request('/ask', 'text/html'), new Response('<html></html>', { status: 200 }));
+  assert.equal(askHtmlHeaderRes.headers.get('link'), null);
+  const askChildHeaderRes = md.applyHeaders(request('/ask/faq', 'text/html'), new Response('<html></html>', { status: 200 }));
+  assert.equal(askChildHeaderRes.headers.get('link'), '</ask/faq.md>; rel="alternate"; type="text/markdown"');
+  assert.equal(askChildHeaderRes.headers.get('cache-control'), 'private, no-store');
+});

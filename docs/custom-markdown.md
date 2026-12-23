@@ -1,6 +1,6 @@
 # Serve custom Markdown
 
-[Overview](https://github.com/gauge-sh/agent-readable/blob/main/README.md) · [Static sites](https://github.com/gauge-sh/agent-readable/blob/main/docs/static.md) · [Existing servers](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md)
+[Overview](../README.md) · [Static sites](./static.md) · [Existing servers](./runtime.md)
 
 Use custom Markdown when agents need a separately written version of a page:
 product facts, a pricing explanation, API examples, or a concise description of an
@@ -68,6 +68,11 @@ Use `"/"` as the mapping key to override homepage Markdown at `/index.md`.
   `.vercel`. Missing files, symlinks, and full HTML documents are rejected.
 - The text is copied without added frontmatter, link rewriting, or HTML extraction.
   Write links that will work at the served URL; absolute URLs are easiest to reuse.
+  When `markdownHeader`, `markdownFooter`, or `ask` discovery is configured, static
+  builds inject those blocks below YAML frontmatter on custom `.md` pages by default
+  (with deduplication so existing headers, footers, or Ask URLs are not repeated).
+  Set `"injectCustomMarkdown": false` in `agent-readable.json` to keep custom `.md`
+  files strictly verbatim.
 - To preserve an existing exported Markdown file, map it explicitly, for example
   `"/pricing": "out/pricing.md"`. Unmapped output collisions fail the build.
 
@@ -97,11 +102,11 @@ const handleMarkdown = createMarkdownHandler({
 });
 ```
 
-This defines the Markdown handler; it still needs the [server integration](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md).
+This defines the Markdown handler; it still needs the [server integration](./runtime.md).
 Your resolver can load files or CMS records and use query parameters. It must also
 apply any authorization rules. Return `null` or `undefined` for a missing page;
 return a string to serve it verbatim. Returning `null` from the resolver produces
 a Markdown 404; it does not fall back to converting HTML.
 
-Use [verification's runtime checks](https://github.com/gauge-sh/agent-readable/blob/main/docs/verification.md#runtime-content) when the
+Use [verification's runtime checks](./verification.md#runtime-content) when the
 Markdown intentionally has different headings from the HTML.

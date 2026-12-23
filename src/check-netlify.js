@@ -43,6 +43,6 @@ export async function checkNetlifyLocal(cwd, { paths, skipHeadingCheck, headers 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   try {
-    return await check(`http://127.0.0.1:${server.address().port}`, paths || manifest.pages.map(p => p.route), { manifest, skipHeadingCheck, headers });
+    return await check(`http://127.0.0.1:${server.address().port}`, paths || manifest.pages.map(p => p.route), { manifest, skipHeadingCheck, headers, askPath: false });
   } finally { server.closeAllConnections(); server.close(); }
 }
