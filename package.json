@@ -61,6 +61,7 @@
     "test:package": "node scripts/smoke-package.js",
     "check": "npm run lint && npm test && npm run test:package",
     "prepublishOnly": "npm run check",
+    "audit:prod": "node scripts/audit.js",
     "smoke:agent": "node examples/agent-smoke/run.mjs",
     "test:next": "node scripts/next-production.js",
     "test:netlify": "node scripts/netlify-production.js"
