@@ -49,6 +49,14 @@ document, agreement between the two Markdown bodies, HTML cache safety (`Vary: A
 of `text/markdown;q=0`. Unless skipped, it also compares the HTML's main heading
 with the Markdown, ignoring differences in whitespace.
 
+When checking a live site URL with `/ask` configured (via `--manifest`,
+`agent-readable.json`, or an explicit `--ask-path /ask`), the checker also
+probes `<siteOrigin><askPath>` with `HEAD` (falling back to `GET` if `HEAD`
+returns `405` or `501`), follows only same-origin redirects, and verifies an
+HTTP `200` status with a `Content-Type` of `text/markdown`, `application/json`,
+or `text/event-stream`. `check --local` stays strictly offline and skips live
+`/ask` probing.
+
 Use `--json` for machine-readable results. Use `--cwd` to select a different
 project directory when resolving local files.
 
@@ -69,6 +77,7 @@ The verifier is not a complete framework or security test suite.
 | Runtime HTML lacks `Vary: Accept` | Merge headers at the final response step; an early middleware header may be overwritten |
 | Runtime Markdown returns 404 | Check the resolver's normalized pathname and return value; `null` means missing content |
 | Static build rejects an output collision | Explicitly map an existing `.md` file if it is the intended source; otherwise remove the conflicting generator |
+| `/ask` returns 404, 502, or `text/html` | Confirm `ask.endpoint` is reachable and the `/ask` rewrite or proxy runs before HTML fallback routing |
 
 Preview deployments need particular care: the verifier does not follow cross-origin
 redirects or treat another origin as the site under test. Generate links and

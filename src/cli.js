@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { init, build, check, checkLocal, setupVercel, setupNetlify, setupAsk } from './index.js';
+import { validateAskConfig } from './ask.js';
 
 function parseHeaderFlags(entries = []) {
   const headers = {};
@@ -26,7 +27,7 @@ try {
   const cwd = path.resolve(values.cwd || process.cwd());
   const [command, target] = positionals;
   if (values.help || !command) {
-    console.log(`agent-readable\n\n  init --site https://example.com [--input out] [--ask-endpoint https://ask.example.com/ask] [--ask-path /ask] [--cwd dir]\n  setup-ask --endpoint https://ask.example.com/ask [--path /ask] [--cwd dir]\n  setup-vercel --build-command "<static site build command>" [--cwd dir]\n  setup-netlify --build-command "<static site build command>" [--cwd dir]\n  build [--target vercel|netlify] [--cwd dir]\n  check https://example.com [--path /docs] [--manifest file] [--header "Name: Value"] [--skip-heading-check] [--json]\n  check --local [--target vercel|netlify] [--cwd dir] [--path /docs] [--skip-heading-check] [--json]\n\nBuild expects a static HTML export, default: out/.\nOutput: .vercel/output (default) or .netlify/agent-readable/output with the Netlify target.\nCheck defaults to /; use --manifest or --local to check every generated page.`);
+    console.log(`agent-readable\n\n  init --site https://example.com [--input out] [--ask-endpoint https://ask.example.com/ask] [--ask-path /ask] [--cwd dir]\n  setup-ask --endpoint https://ask.example.com/ask [--path /ask] [--cwd dir]\n  setup-vercel --build-command "<static site build command>" [--cwd dir]\n  setup-netlify --build-command "<static site build command>" [--cwd dir]\n  build [--target vercel|netlify] [--cwd dir]\n  check https://example.com [--path /docs] [--manifest file] [--ask-path /ask] [--header "Name: Value"] [--skip-heading-check] [--json]\n  check --local [--target vercel|netlify] [--cwd dir] [--path /docs] [--skip-heading-check] [--json]\n\nBuild expects a static HTML export, default: out/.\nOutput: .vercel/output (default) or .netlify/agent-readable/output with the Netlify target.\nCheck defaults to /; use --manifest or --local to check every generated page.`);
   } else if (command === 'init') {
     if (!values.site) throw new Error('init requires --site https://example.com');
     if (values.endpoint !== undefined && values['ask-endpoint'] === undefined) {
@@ -62,6 +63,9 @@ try {
     const headers = parseHeaderFlags(values.header);
     let result;
     if (values.local) {
+      if (values['ask-path'] !== undefined) {
+        throw new Error('--ask-path verifies a live Ask endpoint and cannot be combined with --local. Run: agent-readable check https://example.com --ask-path /ask');
+      }
       result = await checkLocal(cwd, { target: values.target, paths: values.path, skipHeadingCheck: values['skip-heading-check'], headers });
     } else {
       if (!target) throw new Error('check requires a site URL (or pass --local to verify .vercel/output)');
@@ -71,12 +75,23 @@ try {
         manifest = JSON.parse(await readFile(path.resolve(cwd, values.manifest), 'utf8'));
         paths = manifest.pages.map(p => p.route);
       }
-      result = await check(target, paths, { manifest, skipHeadingCheck: values['skip-heading-check'], headers });
+      let askPath = values['ask-path'];
+      if (askPath === undefined && manifest) {
+        askPath = manifest.ask?.path;
+      } else if (askPath === undefined) {
+        try {
+          const rawConfig = JSON.parse(await readFile(path.join(cwd, 'agent-readable.json'), 'utf8'));
+          if (rawConfig?.ask !== undefined) askPath = validateAskConfig(rawConfig.ask).path;
+        } catch (error) {
+          if (error?.code !== 'ENOENT') throw error;
+        }
+      }
+      result = await check(target, paths, { manifest, skipHeadingCheck: values['skip-heading-check'], headers, askPath });
     }
     if (values.json) console.log(JSON.stringify(result, null, 2));
-    else for (const page of result.pages) {
-      console.log(`${page.ok ? 'PASS' : 'FAIL'} ${page.url}`);
-      for (const item of page.checks) console.log(`  ${item.ok ? '✓' : '✗'} ${item.name}${item.detail ? ` — ${item.detail}` : ''}`);
+    else for (const entry of [...result.pages, ...(result.ask ? [result.ask] : [])]) {
+      console.log(`${entry.ok ? 'PASS' : 'FAIL'} ${entry.url}`);
+      for (const item of entry.checks) console.log(`  ${item.ok ? '✓' : '✗'} ${item.name}${item.detail ? ` — ${item.detail}` : ''}`);
     }
     if (!result.ok) process.exitCode = 1;
   } else throw new Error(`Unknown command: ${command}`);

@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   validateAskConfig,
   matchesAskPath,
@@ -10,6 +15,10 @@ import {
   formatAskLlmsSection,
   createAskProxy,
 } from '../src/ask.js';
+import { build, check, checkAsk, checkLocal } from '../src/index.js';
+
+const execFileAsync = promisify(execFile);
+const cliPath = path.resolve('src/cli.js');
 
 test('validateAskConfig normalizes valid options and rejects invalid or unknown options', () => {
   assert.equal(validateAskConfig(undefined), null);
@@ -289,4 +298,263 @@ test('createAskProxy strips credentials, preserves GET/POST/HEAD/SSE, handles OP
   const abortedRes = await pending;
   assert.equal(observedSignal.aborted, true);
   assert.equal(abortedRes.status, 502);
+});
+
+test('checkAsk probes with HEAD, falls back to GET on 405/501 (including SSE), and rejects bad status, HTML, or cross-origin redirects', async t => {
+  const seen = [];
+  const sseSockets = new Set();
+  const server = createServer((req, res) => {
+    seen.push({ method: req.method, url: req.url, bypass: req.headers['x-preview-bypass'] });
+
+    if (req.url === '/ask-md') {
+      res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+      res.end(req.method === 'HEAD' ? undefined : '# Ask endpoint\n');
+      return;
+    }
+    if (req.url === '/ask-json-get-only') {
+      if (req.method === 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, POST' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.url === '/ask-sse-501') {
+      if (req.method === 'HEAD') {
+        res.writeHead(501);
+        res.end();
+        return;
+      }
+      sseSockets.add(req.socket);
+      req.socket.once('close', () => sseSockets.delete(req.socket));
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.write('data: {"ready":true}\n\n');
+      // Intentionally keep the SSE stream open to verify checkAsk cancels the body without hanging.
+      return;
+    }
+    if (req.url === '/ask-redirect') {
+      res.writeHead(308, { Location: '/ask-md' });
+      res.end();
+      return;
+    }
+    if (req.url === '/ask-cross-origin') {
+      res.writeHead(302, { Location: 'https://other.example/ask' });
+      res.end();
+      return;
+    }
+    if (req.url === '/ask-html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><h1>Fallback HTML</h1>');
+      return;
+    }
+    if (req.url === '/ask-502') {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Upstream ask endpoint unavailable' }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    for (const socket of sseSockets) socket.destroy();
+    server.close();
+  });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  // HEAD 200 text/markdown passes without issuing a GET, forwarding custom headers.
+  const mdRes = await checkAsk(`${origin}/ask-md`, { headers: { 'x-preview-bypass': 'token-123' } });
+  assert.equal(mdRes.ok, true);
+  assert.equal(mdRes.url, `${origin}/ask-md`);
+  assert.deepEqual(seen.at(-1), { method: 'HEAD', url: '/ask-md', bypass: 'token-123' });
+
+  // HEAD 405 falls back to GET 200 application/json.
+  seen.length = 0;
+  const jsonRes = await checkAsk(`${origin}/ask-json-get-only`);
+  assert.equal(jsonRes.ok, true);
+  assert.deepEqual(seen.map(s => s.method), ['HEAD', 'GET']);
+
+  // HEAD 501 falls back to GET 200 text/event-stream and cancels the open stream immediately.
+  seen.length = 0;
+  const sseRes = await checkAsk(`${origin}/ask-sse-501`);
+  assert.equal(sseRes.ok, true);
+  assert.deepEqual(seen.map(s => s.method), ['HEAD', 'GET']);
+
+  // Same-origin redirect succeeds.
+  const sameOriginRedirect = await checkAsk(`${origin}/ask-redirect`);
+  assert.equal(sameOriginRedirect.ok, true);
+
+  // Cross-origin redirect fails cleanly.
+  const crossOrigin = await checkAsk(`${origin}/ask-cross-origin`);
+  assert.equal(crossOrigin.ok, false);
+  assert.match(crossOrigin.checks[0].detail, /Redirect leaves the supplied origin/);
+
+  // 200 with text/html fails content-type check with clear detail.
+  const htmlFallback = await checkAsk(`${origin}/ask-html`);
+  assert.equal(htmlFallback.ok, false);
+  const ctCheck = htmlFallback.checks.find(c => c.name === 'Ask response content type');
+  assert.equal(ctCheck.ok, false);
+  assert.match(ctCheck.detail, /text\/html/);
+
+  // 502 fails status check while reporting status code.
+  const badGateway = await checkAsk(`${origin}/ask-502`);
+  assert.equal(badGateway.ok, false);
+  const statusCheck = badGateway.checks.find(c => c.name === 'Ask endpoint response');
+  assert.equal(statusCheck.ok, false);
+  assert.match(statusCheck.detail, /HTTP 502/);
+});
+
+test('check and CLI verify live /ask from --manifest, agent-readable.json, or --ask-path, while --local stays strictly offline', async t => {
+  let askMode = 'ok';
+  const liveAskHits = [];
+  const server = createServer((req, res) => {
+    const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+    if (pathname === '/' && (req.headers.accept || '').includes('text/markdown') && !/text\/markdown\s*;\s*q=0(?:\.0+)?(?:\s|,|$)/.test(req.headers.accept || '')) {
+      res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', Vary: 'Accept' });
+      res.end('# Live Home\n\nBody text.\n');
+      return;
+    }
+    if (pathname === '/index.md') {
+      res.writeHead(200, {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        Vary: 'Accept',
+        Link: `<http://127.0.0.1:${server.address().port}/>; rel="canonical"`,
+      });
+      res.end('# Live Home\n\nBody text.\n');
+      return;
+    }
+    if (pathname === '/') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        Vary: 'Accept',
+        Link: '</index.md>; rel="alternate"; type="text/markdown"',
+      });
+      res.end('<!doctype html><html><head><link rel="alternate" type="text/markdown" href="/index.md"></head><body><main><h1>Live Home</h1><p>Body text.</p></main></body></html>');
+      return;
+    }
+    if (pathname === '/ask' || pathname === '/docs/ask') {
+      liveAskHits.push({ method: req.method, pathname });
+      if (askMode === 'fail') {
+        res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<h1>Not found</h1>');
+        return;
+      }
+      if (req.method === 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, POST' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+      res.end('# Ask Ready\n');
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  // Programmatic check without askPath omits `ask`.
+  const withoutAsk = await check(origin, ['/']);
+  assert.equal(withoutAsk.ok, true);
+  assert.equal('ask' in withoutAsk, false);
+
+  // Programmatic check with manifest.ask checks /ask; askPath: false opts out.
+  const viaManifest = await check(origin, ['/'], { manifest: { pages: [], ask: { path: '/ask' } } });
+  assert.equal(viaManifest.ok, true);
+  assert.equal(viaManifest.ask.url, `${origin}/ask`);
+  const optedOut = await check(origin, ['/'], { manifest: { pages: [], ask: { path: '/ask' } }, askPath: false });
+  assert.equal(optedOut.ok, true);
+  assert.equal('ask' in optedOut, false);
+
+  // Invalid askPath is rejected.
+  await assert.rejects(() => check(origin, ['/'], { askPath: '/' }), /askPath/);
+  await assert.rejects(() => check(origin, ['/'], { askPath: 'ask' }), /askPath/);
+  await assert.rejects(() => check(origin, ['/'], { askPath: '//evil.example/ask' }), /askPath/);
+  await assert.rejects(() => check(origin, ['/'], { askPath: '/ask/..' }), /askPath/);
+  await assert.rejects(() => check(origin, ['/'], { askPath: '/ask//nested' }), /askPath/);
+
+  // Create a project with ask configured pointing to an unreachable local port (to verify --local never touches it).
+  const cwd = await mkdtemp(path.join(tmpdir(), 'agent-readable-check-ask-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(path.join(cwd, 'out'));
+  await writeFile(path.join(cwd, 'out/index.html'), '<main><h1>Live Home</h1><p>Body text.</p></main>');
+  await writeFile(path.join(cwd, 'agent-readable.json'), JSON.stringify({
+    site: origin,
+    input: 'out',
+    ask: { endpoint: 'http://127.0.0.1:1/unreachable-ask', path: '/docs/ask' },
+  }));
+
+  // 1. CLI live check auto-detects ask.path from agent-readable.json in --cwd.
+  liveAskHits.length = 0;
+  const { stdout: fromConfigOut } = await execFileAsync(process.execPath, [cliPath, 'check', origin, '--cwd', cwd, '--json']);
+  const fromConfigJson = JSON.parse(fromConfigOut);
+  assert.equal(fromConfigJson.ok, true);
+  assert.equal(fromConfigJson.ask.url, `${origin}/docs/ask`);
+  assert.equal(liveAskHits.some(h => h.pathname === '/docs/ask'), true);
+
+  // 2. CLI live check with explicit --ask-path overrides config and prints human-readable PASS output.
+  const { stdout: humanOut } = await execFileAsync(process.execPath, [cliPath, 'check', origin, '--cwd', cwd, '--ask-path', '/ask']);
+  assert.match(humanOut, new RegExp(`PASS ${origin}/ask`));
+  assert.match(humanOut, /✓ Ask endpoint response/);
+  assert.match(humanOut, /✓ Ask response content type/);
+
+  // 3. CLI live check fails with exit code 1 and clear FAIL output when /ask fails.
+  askMode = 'fail';
+  await assert.rejects(
+    () => execFileAsync(process.execPath, [cliPath, 'check', origin, '--cwd', cwd]),
+    err => {
+      assert.equal(err.code, 1);
+      assert.match(err.stdout, new RegExp(`FAIL ${origin}/docs/ask`));
+      assert.match(err.stdout, /✗ Ask endpoint response/);
+      assert.match(err.stdout, /✗ Ask response content type/);
+      return true;
+    },
+  );
+  askMode = 'ok';
+
+  // 4. Build static Vercel output (which embeds ask in manifest) and verify:
+  //    a) `check --local` stays strictly offline and omits `ask` (never hits unreachable upstream).
+  //    b) `check --local --ask-path /docs/ask` fails with a clear error.
+  //    c) `check <origin> --manifest .vercel/output/.agent-readable` picks up manifest.ask.path.
+  await build(cwd);
+  const localRes = await checkLocal(cwd);
+  assert.equal(localRes.ok, true);
+  assert.equal('ask' in localRes, false);
+
+  const { stdout: cliLocalOut } = await execFileAsync(process.execPath, [cliPath, 'check', '--local', '--cwd', cwd, '--json']);
+  const cliLocalJson = JSON.parse(cliLocalOut);
+  assert.equal(cliLocalJson.ok, true);
+  assert.equal('ask' in cliLocalJson, false);
+
+  await assert.rejects(
+    () => execFileAsync(process.execPath, [cliPath, 'check', '--local', '--cwd', cwd, '--ask-path', '/docs/ask']),
+    err => {
+      assert.equal(err.code, 1);
+      assert.match(err.stderr, /cannot be combined with --local/);
+      return true;
+    },
+  );
+
+  // Move manifest to an empty temp dir (without agent-readable.json) to prove --manifest alone drives /ask check.
+  const emptyCwd = await mkdtemp(path.join(tmpdir(), 'agent-readable-check-manifest-'));
+  t.after(() => rm(emptyCwd, { recursive: true, force: true }));
+  const manifestPath = path.join(cwd, '.vercel/output/.agent-readable');
+  const { stdout: fromManifestOut } = await execFileAsync(process.execPath, [
+    cliPath, 'check', origin, '--cwd', emptyCwd, '--manifest', manifestPath, '--json',
+  ]);
+  const fromManifestJson = JSON.parse(fromManifestOut);
+  assert.equal(fromManifestJson.ok, true);
+  assert.equal(fromManifestJson.ask.url, `${origin}/docs/ask`);
+
+  // 5. Netlify target `check --local` also stays strictly offline with ask configured.
+  await build(cwd, { target: 'netlify' });
+  const netlifyLocalRes = await checkLocal(cwd, { target: 'netlify' });
+  assert.equal(netlifyLocalRes.ok, true);
+  assert.equal('ask' in netlifyLocalRes, false);
 });

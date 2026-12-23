@@ -40,7 +40,7 @@ try {
   await writeFile(configPath, JSON.stringify({ ...config, markdown: { '/': 'custom.md' } }));
   run(['build']);
   assert.equal(await readFile(path.join(cwd, '.vercel/output/static/index.md'), 'utf8'), '# A custom agent workflow\n');
-  execFileSync(process.execPath, ['--input-type=module', '-e', 'import { build, check, setupVercel, setupAsk, createAskProxy, injectMarkdown } from "agent-readable"; if (![build,check,setupVercel,setupAsk,createAskProxy,injectMarkdown].every(v => typeof v === "function")) process.exit(1);'], { cwd });
+  execFileSync(process.execPath, ['--input-type=module', '-e', 'import { build, check, checkAsk, setupVercel, setupAsk, createAskProxy, injectMarkdown } from "agent-readable"; if (![build,check,checkAsk,setupVercel,setupAsk,createAskProxy,injectMarkdown].every(v => typeof v === "function")) process.exit(1);'], { cwd });
   execFileSync(process.execPath, ['--input-type=module', '-e', 'import { createMarkdownHandler, applyMarkdownHeaders, createAskProxy, injectMarkdown } from "agent-readable/runtime"; const handler = createMarkdownHandler({ resolve: ({ searchParams }) => "# " + searchParams.get("q") }); const response = await handler(new Request("https://example.com/index.md?q=runtime")); if (await response.text() !== "# runtime" || ![applyMarkdownHeaders, createAskProxy, injectMarkdown].every(v => typeof v === "function")) process.exit(1);'], { cwd });
   run(['setup-ask', '--endpoint', 'https://ask.example.com/ask']);
   run(['build']);

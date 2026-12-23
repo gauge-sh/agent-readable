@@ -40,6 +40,7 @@ async function request(url, accept, extraHeaders = {}) {
 }
 const markdownType = response => /^text\/markdown(?:\s*;|$)/i.test(response.headers.get('content-type') || '');
 const htmlType = response => /^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') || '');
+const askContentType = response => /^(?:text\/markdown|application\/json|text\/event-stream)(?:\s*;|$)/i.test(response.headers.get('content-type') || '');
 const varies = response => (response.headers.get('vary') || '').split(',').some(v => ['accept', '*'].includes(v.trim().toLowerCase()));
 const normalizeWhitespace = value => value.replace(/\s+/g, ' ').trim();
 const normalizeRoute = pathname => pathname.replace(/\/$/, '') || '/';
@@ -93,11 +94,84 @@ export async function checkPage(url, { skipHeadingCheck = false, headers } = {})
   return { url, ok: checks.every(c => c.ok), checks };
 }
 
-export async function check(site, paths = ['/'], { manifest, skipHeadingCheck = false, headers } = {}) {
+async function probeAsk(url, method, extraHeaders = {}) {
+  let current = new URL(url);
+  if (!['https:', 'http:'].includes(current.protocol) || current.username || current.password) {
+    throw new Error('Expected an HTTP(S) URL without credentials.');
+  }
+  const origin = current.origin;
+  const signal = AbortSignal.timeout(15000);
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    const response = await fetch(current, {
+      method,
+      headers: { ...extraHeaders, Accept: 'text/markdown, application/json;q=0.9, text/event-stream;q=0.8, */*;q=0.1' },
+      signal,
+      redirect: 'manual',
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.has('location')) {
+      await response.body?.cancel();
+      const next = new URL(response.headers.get('location'), current);
+      if (next.origin !== origin || next.username || next.password) throw new Error('Redirect leaves the supplied origin; check the canonical origin directly.');
+      current = next;
+      continue;
+    }
+    await response.body?.cancel();
+    return response;
+  }
+  throw new Error('Too many redirects.');
+}
+
+export async function checkAsk(url, { headers } = {}) {
+  const extraHeaders = normalizeHeaders(headers);
+  const checks = [];
+  const add = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), ...(detail ? { detail } : {}) });
+  try {
+    let method = 'HEAD';
+    let response = await probeAsk(url, method, extraHeaders);
+    if (response.status === 405 || response.status === 501) {
+      method = 'GET';
+      response = await probeAsk(url, method, extraHeaders);
+    }
+    const contentType = response.headers.get('content-type') || '';
+    add(
+      'Ask endpoint response',
+      response.status === 200,
+      response.status === 200 ? undefined : `Expected HTTP 200 from ${method} ${url}, received HTTP ${response.status}.`,
+    );
+    add(
+      'Ask response content type',
+      askContentType(response),
+      askContentType(response) ? undefined : `Expected text/markdown, application/json, or text/event-stream (got ${contentType || 'none'}).`,
+    );
+  } catch (error) {
+    add('Request completed', false, error.message);
+  }
+  return { url, ok: checks.every(c => c.ok), checks };
+}
+
+export async function check(site, paths = ['/'], { manifest, skipHeadingCheck = false, headers, askPath } = {}) {
   const extraHeaders = normalizeHeaders(headers);
   const origin = new URL(site);
   if (!['https:', 'http:'].includes(origin.protocol) || origin.username || origin.password) throw new Error('Expected an HTTP(S) URL without credentials.');
   if (!Array.isArray(paths) || !paths.length || paths.some(p => typeof p !== 'string' || !p.trim())) throw new Error('Provide at least one nonempty check path.');
+  const resolvedAskPath = askPath === false ? undefined : (askPath !== undefined ? askPath : manifest?.ask?.path);
+  let askUrl;
+  if (resolvedAskPath !== undefined) {
+    if (
+      typeof resolvedAskPath !== 'string'
+      || !resolvedAskPath.startsWith('/')
+      || resolvedAskPath.includes('//')
+      || /[?#\\<>\s]/.test(resolvedAskPath)
+      || resolvedAskPath.split('/').some(segment => segment === '.' || segment === '..')
+      || !resolvedAskPath.replace(/\/+$/, '')
+    ) {
+      throw new Error('askPath must be a non-root absolute URL path starting with "/" without dot segments, queries, fragments, or whitespace (e.g. "/ask").');
+    }
+    askUrl = new URL(resolvedAskPath, origin);
+    if (askUrl.origin !== origin.origin || !askUrl.pathname.replace(/\/+$/, '')) {
+      throw new Error('Ask path must be a non-root path on the supplied origin.');
+    }
+  }
   const normalize = route => route.replace(/\/$/, '') || '/';
   const customRoutes = new Set((manifest?.pages || []).filter(page => page.source === 'custom').map(page => normalize(new URL(page.route, origin).pathname)));
   const results = [];
@@ -106,7 +180,12 @@ export async function check(site, paths = ['/'], { manifest, skipHeadingCheck = 
     if (url.origin !== origin.origin) throw new Error('Check paths must stay on the supplied origin.');
     results.push(await checkPage(url.href, { skipHeadingCheck: skipHeadingCheck || customRoutes.has(normalize(url.pathname)), headers: extraHeaders }));
   }
-  return { ok: results.every(r => r.ok), pages: results };
+  const askResult = askUrl ? await checkAsk(askUrl.href, { headers: extraHeaders }) : undefined;
+  return {
+    ok: results.every(r => r.ok) && (askResult ? askResult.ok : true),
+    pages: results,
+    ...(askResult ? { ask: askResult } : {}),
+  };
 }
 
 function contentTypeFor(file) {
@@ -215,7 +294,7 @@ export async function checkLocal(cwd, { target, paths, skipHeadingCheck = false,
   await once(server, 'listening');
   try {
     const origin = `http://127.0.0.1:${server.address().port}`;
-    return await check(origin, targetPaths, { manifest, skipHeadingCheck, headers });
+    return await check(origin, targetPaths, { manifest, skipHeadingCheck, headers, askPath: false });
   } finally {
     server.closeAllConnections();
     server.close();

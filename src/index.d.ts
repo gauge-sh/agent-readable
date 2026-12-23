@@ -112,12 +112,14 @@ export interface CheckPageResult {
 export interface CheckResult {
   ok: boolean;
   pages: CheckPageResult[];
+  ask?: CheckPageResult;
 }
 
 export interface CheckOptions {
-  manifest?: Pick<BuildManifest, 'pages'>;
+  manifest?: Pick<BuildManifest, 'pages'> & { ask?: Pick<NormalizedAskConfig, 'path'> };
   skipHeadingCheck?: boolean;
   headers?: Record<string, string>;
+  askPath?: string | false;
 }
 
 export interface CheckLocalOptions {
@@ -193,6 +195,11 @@ export function stripAgentOnly(html: string): string;
 export function checkPage(
   url: string,
   options?: { skipHeadingCheck?: boolean; headers?: Record<string, string> },
+): Promise<CheckPageResult>;
+
+export function checkAsk(
+  url: string,
+  options?: { headers?: Record<string, string> },
 ): Promise<CheckPageResult>;
 
 export function check(

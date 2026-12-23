@@ -56,7 +56,17 @@ Then rebuild your site and Markdown output as usual (`npm run build && npx --no-
 
 ## Smoke test after deploying
 
-Verify the deployed endpoint with a single `curl` command:
+Run `agent-readable check` against the live origin. When `ask` is configured in
+`agent-readable.json` or the build manifest (or passed explicitly via
+`--ask-path /ask`), it verifies both your Markdown pages and the live `/ask`
+endpoint (`200` with `text/markdown`, `application/json`, or
+`text/event-stream`):
+
+```sh
+npx --no-install agent-readable check https://example.com
+```
+
+You can also verify the deployed endpoint directly with `curl`:
 
 ```sh
 curl "https://example.com/ask?format=markdown&query=How+do+I+get+started"
