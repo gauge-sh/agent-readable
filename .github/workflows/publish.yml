@@ -52,6 +52,7 @@ jobs:
           name: release-notes
           path: ${{ runner.temp }}/notes.md
           if-no-files-found: error
+          overwrite: true
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm run audit:prod
