@@ -40,6 +40,19 @@ jobs:
             git merge-base --is-ancestor "$tag^{commit}" HEAD
             git diff --exit-code "$tag" HEAD -- . ':(exclude).github/workflows/publish.yml' ':(exclude)RELEASE.md'
           fi
+      - name: Extract release notes
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## /{f=($2==v); next} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then echo "No CHANGELOG section for $version" >&2; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          overwrite: true
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm run audit:prod
@@ -64,3 +77,19 @@ jobs:
         with:
           name: npm-package
       - run: npm publish ./agent-readable-*.tgz --access public --provenance --ignore-scripts
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

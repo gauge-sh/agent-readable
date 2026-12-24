@@ -15,7 +15,7 @@ Configure the GitHub Actions trusted publisher in the npm settings for `agent-re
 
 1. Set the release version in the manifest and lockfile, update the changelog, and confirm CI passes on the release commit.
 2. Verify a live Vercel preview with generated and custom Markdown pages using `agent-readable check <preview-origin> --manifest .vercel/output/.agent-readable`. Request HTML and Markdown in both orders at the same URL and compare custom Markdown with its source.
-3. Push the matching stable tag (for example, `v0.3.0`). The **Publish to npm** workflow checks the version, runs the test suite and packed-install smoke test, audits dependencies, and publishes the archive to the public registry.
+3. Push the matching stable tag (for example, `v0.3.0`). The **Publish to npm** workflow checks the version, runs the test suite and packed-install smoke test, audits dependencies, publishes the archive to the public registry, and creates the GitHub release from the matching `CHANGELOG.md` section. The workflow stops before publishing if that section is missing.
 4. Verify the published version and provenance on npm and install that exact version in a fresh project to run `npx --no-install agent-readable --help`.
 
 ### Existing v0.2.0 tag
