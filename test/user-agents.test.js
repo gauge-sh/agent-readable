@@ -10,7 +10,7 @@ const req = (ua, accept = '*/*', path = '/docs', method = 'GET') => new Request(
 test('automatic routing is opt-in, literal, case-insensitive and honors rejection and route boundaries', async () => {
   const handle = createMarkdownHandler({ resolve: () => '# Docs', userAgents: true });
   assert.equal(await createMarkdownHandler({ resolve: () => '# Docs' })(req('curl/8')), null);
-  for (const ua of ['curl/8', 'Claude-Code/1', 'Mozilla OAI-SearchBot/1', 'cHaTgPt-UsEr/1.0', 'GPTBot/1.0']) {
+  for (const ua of ['curl/8', 'Claude-Code/1', 'Mozilla OAI-SearchBot/1', 'cHaTgPt-UsEr/1.0', 'PerplexityBot/1.0']) {
     assert.equal(await (await handle(req(ua))).text(), '# Docs');
     assert.equal((await handle(req(ua))).headers.get('vary'), 'Accept, User-Agent');
     assert.equal(await handle(req(ua, 'text/markdown;q=0')), null);
@@ -26,7 +26,7 @@ test('automatic routing is opt-in, literal, case-insensitive and honors rejectio
   assert.ok(await custom(req('agent.+/1')));
   assert.equal(await custom(req('AgentXYZ')), null);
   assert.equal(await custom(req('curl/8')), null);
-  for (const userAgents of ['curl', [null], [''], null, { unknown: true }, { defaults: 'yes' }, { include: [''] }, { exclude: [null] }]) {
+  for (const userAgents of ['curl', [null], [''], null, { unknown: true }, { defaults: 'yes' }, { training: 'yes' }, { include: [''] }, { exclude: [null] }]) {
     assert.throws(() => validateConfig({ site: 'https://example.com', userAgents }, '/tmp/site'), /userAgents/);
     assert.throws(() => createMarkdownHandler({ resolve: () => '', userAgents }), /userAgents/);
   }
@@ -36,7 +36,7 @@ test('composable userAgents object supports defaults, include, and exclude acros
   const noCurl = createMarkdownHandler({ resolve: () => '# Docs', userAgents: { exclude: ['curl/'] } });
   assert.equal(await noCurl(req('curl/8.7.1')), null);
   assert.equal(await (await noCurl(req('claude-code/2.0'))).text(), '# Docs');
-  assert.equal(await (await noCurl(req('GPTBot/1.0'))).text(), '# Docs');
+  assert.equal(await (await noCurl(req('PerplexityBot/1.0'))).text(), '# Docs');
   assert.equal((await noCurl(req('claude-code/2.0'))).headers.get('vary'), 'Accept, User-Agent');
 
   const extended = createMarkdownHandler({
@@ -81,6 +81,33 @@ test('composable userAgents object supports defaults, include, and exclude acros
   assert.ok(validateConfig({ site: 'https://example.com', userAgents: { defaults: true, include: ['MyAgent/'], exclude: ['curl/'] } }, '/tmp/site'));
 });
 
+test('training crawlers get HTML unless they are opted in or ask for Markdown', async () => {
+  const pages = [{ route: '/docs', markdown: '/docs.md', file: 'docs.html' }];
+  const matched = async (ua, userAgents) => {
+    const runtime = Boolean(await createMarkdownHandler({ resolve: () => '# Docs', userAgents })(req(ua)));
+    const agentRoutes = routesFor(pages, pages, { userAgents }).filter(r => r.has?.some(h => h.key === 'user-agent'));
+    const isStatic = agentRoutes.some(r => new RegExp(r.has[0].value).test(ua)
+      && !r.missing.some(m => m.key === 'user-agent' && new RegExp(m.value).test(ua)));
+    assert.equal(isStatic, runtime, ua);
+    return runtime;
+  };
+  const training = agents.filter(agent => agent.kind === 'training').flatMap(agent => agent.examples);
+  assert.ok(training.length > 10);
+  for (const ua of training) {
+    assert.equal(await matched(ua, true), false, ua);
+    assert.equal(await matched(ua, { exclude: ['curl/'] }), false, ua);
+    assert.equal(await matched(ua, { training: true }), true, ua);
+    assert.equal(await matched(ua, { defaults: false, training: true }), true, ua);
+  }
+  assert.equal(await matched('CCBot/2.0', { include: ['CCBot/'] }), true);
+  assert.equal(await matched('GPTBot/1.0', { include: ['CCBot/'] }), false);
+  assert.equal(await matched('GPTBot/1.0', { training: true, exclude: ['GPTBot/'] }), false);
+
+  const handle = createMarkdownHandler({ resolve: () => '# Docs', userAgents: true });
+  assert.equal(await (await handle(req('GPTBot/1.0', 'text/markdown'))).text(), '# Docs');
+  assert.equal(await (await handle(req('GPTBot/1.0', '*/*', '/docs.md'))).text(), '# Docs');
+});
+
 test('static routes mirror opt-in routing without intercepting excluded HTML or rejected Markdown', () => {
   const pages = [{ route: '/docs', markdown: '/docs.md', file: 'docs.html' }];
   assert.ok(!routesFor(pages).some(r => r.has?.some(h => h.key === 'user-agent')));
@@ -113,9 +140,9 @@ test('Next proxy and route share automatic routing and preserve HTML Vary', asyn
 
 
 test('runtime and static routing agree with the pinned Mintlify examples', async () => {
-  const handle = createMarkdownHandler({ resolve: () => '# Docs', userAgents: true });
+  const handle = createMarkdownHandler({ resolve: () => '# Docs', userAgents: { training: true } });
   const pages = [{ route: '/docs', markdown: '/docs.md', file: 'docs.html' }];
-  const routes = routesFor(pages, pages, { userAgents: true }).filter(r => r.has?.some(h => h.key === 'user-agent'));
+  const routes = routesFor(pages, pages, { userAgents: { training: true } }).filter(r => r.has?.some(h => h.key === 'user-agent'));
   const headers = routes.map(route => {
     const pattern = route.has[0].value;
     assert.ok(pattern.length <= 4096);
@@ -134,8 +161,9 @@ test('runtime and static routing agree with the pinned Mintlify examples', async
 
 test('bundled middleware patterns match the pinned upstream dataset', async () => {
   const { patterns: bundled } = await import('../src/agent-patterns.js');
-  for (const key of ['agent', 'ai-crawler']) {
-    assert.equal(bundled[key].source, patterns[key].source);
-    assert.equal(bundled[key].flags, patterns[key].flags);
-  }
+  assert.equal(bundled.agent.source, patterns.agent.source);
+  assert.equal(bundled.agent.flags, patterns.agent.flags);
+  const alternatives = [...bundled['ai-crawler'].source.split('|(?:'), ...bundled['training-crawler'].source.split('|(?:')];
+  const normalize = list => list.map(part => part.replace(/^\(\?:/, '')).sort();
+  assert.deepEqual(normalize(alternatives), normalize(patterns['ai-crawler'].source.split('|(?:')));
 });

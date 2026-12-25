@@ -28,7 +28,7 @@ An existing file with that generated edge-function name is never overwritten unl
 it carries the Agent Readable ownership marker. Do not commit generated output.
 
 The edge function handles GET and HEAD, direct `.md` requests, Accept negotiation,
-and optional `userAgents`. Explicit `text/markdown;q=0` disables agent detection.
+and optional `userAgents`, where training crawlers [receive HTML by default](runtime.md#training-crawlers). Explicit `text/markdown;q=0` disables agent detection.
 When `ask` is configured (for example via `npx --no-install agent-readable setup-ask --endpoint https://ask.example.com/ask`),
 the same edge function also proxies `GET`, `POST`, `HEAD`, and `OPTIONS` for `/ask` and `/ask/`
 ahead of negotiation and `context.next()`, stripping visitor credentials and streaming Markdown,
