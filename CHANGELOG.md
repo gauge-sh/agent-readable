@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Training crawlers receive HTML by default.** `userAgents: true` and the built-in defaults no longer match GPTBot, ClaudeBot, CCBot and other training crawlers, because public training pipelines such as Common Crawl's text files and FineWeb skip Markdown responses. Set `userAgents: { training: true }` to keep sending them Markdown, or name single crawlers in `include`. Direct `.md` URLs and `Accept: text/markdown` are unchanged. Static Vercel and Netlify sites need a rebuild.
+
 ## 0.6.0
 
 - **Natural-language `/ask` endpoint (NLWeb).** Configure `ask: { endpoint, path?, discovery? }` to expose an NLWeb-compatible `/ask` route on your site's own origin across static Vercel builds (native external rewrite + `OPTIONS`/`405` method guards), static Netlify builds (generated streaming Edge Function proxy), Next.js App Router (`defineNextMarkdown()` proxy, `handleAsk()`, and Node `askRoute()`), Node.js HTTP servers (`createNodeMarkdownHandler`), and Web runtime (`createMarkdownHandler`, `createAskProxy`). Streaming proxies strip visitor credentials (`Cookie`, `Authorization`, `Host`) and support `GET`, `POST`, `HEAD`, `OPTIONS`, and Server-Sent Events (SSE).

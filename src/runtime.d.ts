@@ -38,8 +38,10 @@ export interface InjectMarkdownOptions {
 }
 
 export interface UserAgentsConfig {
-  /** Include the built-in Mintlify agent/crawler patterns and curl/. Defaults to true when using an object. */
+  /** Include the built-in Mintlify agent and AI crawler patterns, except training crawlers, and curl/. Defaults to true when using an object. */
   defaults?: boolean;
+  /** Also match the built-in training crawlers, such as GPTBot, ClaudeBot and CCBot. Defaults to false. */
+  training?: boolean;
   /** Additional literal User-Agent substring tokens to match (case-insensitive). */
   include?: readonly string[];
   /** Literal User-Agent substring tokens to exclude from matching (case-insensitive). */

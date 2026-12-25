@@ -271,6 +271,10 @@ Markdown automatically for Mintlify’s `agent` and `ai-crawler` user-agent patt
 The default also matches `curl/` because coding agents often fetch pages through the shell.
 Matching is case-insensitive and uses only the User-Agent header.
 
+Training crawlers such as GPTBot, ClaudeBot and CCBot are not part of the default and receive HTML.
+Set `userAgents: { training: true }` to include them, or name one with `include: ['CCBot/']`. See
+[Training crawlers](runtime.md#training-crawlers) for the reasons.
+
 To customize the list without replacing all defaults, pass an object:
 - `userAgents: { exclude: ['curl/'] }` keeps Mintlify's defaults while letting plain `curl` receive HTML.
 - `userAgents: { defaults: true, include: ['MyAgent/'], exclude: ['curl/'] }` adds custom tokens and removes unwanted ones (`defaults` defaults to `true` when passing an object).
@@ -288,7 +292,7 @@ When testing `userAgents: true`, use real strings that match the Mintlify patter
 | --- | --- |
 | Claude Code | `claude-code/2.0.0` or `Claude-User (claude-code/2.0.0)` |
 | Claude app fetcher | `Claude-User` or `Mozilla/5.0 (compatible; Claude-User/1.0; +https://claude.ai)` *(note: bare `Claude-User/1.0` without `compatible; ` does not match)* |
-| Claude crawler | `ClaudeBot/1.0` |
+| Claude search crawler | `Claude-SearchBot/1.0` |
 | ChatGPT fetcher | `ChatGPT-User/1.0` |
 | OpenAI search | `OAI-SearchBot/1.0` |
 | Perplexity | `Perplexity-User/1.0` |

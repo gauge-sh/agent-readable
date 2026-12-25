@@ -101,7 +101,7 @@ createMarkdownHandler({
 | `notFound` | Optional `404` Markdown body string or `(context) => string` callback |
 | `attribution` | Defaults to `false`; `true` appends Gauge attribution to the supplied index only |
 | `exclude` | URL prefixes delegated to the app; defaults to `['/api', '/_next']`. Supplying a list replaces those defaults |
-| `userAgents` | Defaults to `false`; `true` matches Mintlify agent/AI-crawler patterns plus `curl/`, an object `{ defaults?, include?, exclude? }` customizes the defaults, or an array of literal substring tokens replaces them |
+| `userAgents` | Defaults to `false`; `true` matches Mintlify agent/AI-crawler patterns except [training crawlers](#training-crawlers), plus `curl/`, an object `{ defaults?, training?, include?, exclude? }` customizes the defaults, or an array of literal substring tokens replaces them |
 | `origin` | Required by the Node adapter; optional in `createMarkdownHandler` / `defineNextMarkdown().route()` to emit absolute canonical `Link` URLs (otherwise root-relative paths are used) |
 | `ask` | Optional `{ endpoint, path?, discovery? }` object to proxy `/ask` and `/ask/` (GET, POST, HEAD, OPTIONS, SSE) ahead of GET/HEAD negotiation, strip visitor credentials, and inject Ask discovery into Markdown responses |
 | `markdownHeader` | Optional plain Markdown string prepended below YAML frontmatter on Markdown responses |
@@ -209,9 +209,37 @@ For static builds, add `"userAgents": true` to `agent-readable.json`. For runtim
 handlers, pass `userAgents: true` in the handler options. With Next.js, configure
 it once via `defineNextMarkdown({ userAgents: true })`.
 
+### Training crawlers
+
+Crawlers that Mintlify's dataset lists as `training`, such as GPTBot, ClaudeBot, CCBot,
+Meta-ExternalAgent and Bytespider, are not part of the default and receive HTML. They still
+receive Markdown when they request a `.md` URL or send `Accept: text/markdown`.
+
+An agent reads Markdown right away. A training crawler stores the response for a dataset that is
+built later, and public pipelines build those datasets from HTML:
+
+- Common Crawl's text files only cover responses identified as `text/html` or
+  `application/xhtml+xml` ([source](https://github.com/commoncrawl/ia-web-commons/blob/6f5def0742a46cda104585df45ce8986bfcbf7d2/src/main/java/org/archive/extract/ExtractingResourceFactoryMapper.java#L130-L145)).
+  C4, RedPajama and Dolma v1 were built from them ([DCLM paper, section 4.2](https://arxiv.org/abs/2406.11794)).
+- FineWeb's reader skips crawled pages of any other type
+  ([source](https://github.com/huggingface/datatrove/blob/441859a817523971db38ced2612b08f80b194d76/src/datatrove/pipeline/readers/warc.py#L96-L114)).
+
+Some pipelines, such as NVIDIA NeMo Curator, don't filter by type and parse Markdown as if it were
+HTML. OpenAI, Anthropic and Google don't publish how they process their own crawls, so this is no
+guarantee for GPTBot or ClaudeBot.
+
+To send training crawlers Markdown on page URLs, include all of them or name single ones:
+
+```js
+userAgents: { training: true }
+userAgents: { include: ['CCBot/'] }
+```
+
+### Matching details
+
 Sample `User-Agent` strings that match `userAgents: true` in tests: `claude-code/2.0.0`,
 `Claude-User`, `Mozilla/5.0 (compatible; Claude-User/1.0; +https://claude.ai)`,
-`ClaudeBot/1.0`, `ChatGPT-User/1.0`, `OAI-SearchBot/1.0`, `Perplexity-User/1.0`,
+`Claude-SearchBot/1.0`, `ChatGPT-User/1.0`, `OAI-SearchBot/1.0`, `Perplexity-User/1.0`,
 and `curl/8.7.1`. (Note that bare `Claude-User/1.0` without `compatible; ` does not match.)
 
 Automatic routing applies only to GET/HEAD page requests; existing exclusions,

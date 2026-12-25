@@ -155,7 +155,8 @@ See the [Ask & Markdown injection guide](https://github.com/gauge-sh/agent-reada
 
 Many coding agents and AI crawlers fetch regular page URLs without appending `.md` or sending `Accept: text/markdown`. Setting `userAgents: true` enables automatic User-Agent negotiation so matching agents receive Markdown on normal URLs while browsers still receive HTML.
 
-- **Default matches (when enabled):** [Mintlify’s agent and AI-crawler patterns](https://github.com/mintlify/agent-traffic), plus `curl/` for shell fetches. Examples include Claude Code, ChatGPT-User, and OAI-SearchBot. Matching is case-insensitive.
+- **Default matches (when enabled):** [Mintlify’s agent and AI-crawler patterns](https://github.com/mintlify/agent-traffic) except training crawlers, plus `curl/` for shell fetches. Examples include Claude Code, ChatGPT-User, and OAI-SearchBot. Matching is case-insensitive.
+- **Training crawlers get HTML:** GPTBot, ClaudeBot, CCBot and other training crawlers keep receiving HTML, because [public training pipelines skip Markdown](https://github.com/gauge-sh/agent-readable/blob/main/docs/runtime.md#training-crawlers). Set `"userAgents": { "training": true }` to send them Markdown.
 - **Customize defaults:** Pass an object to keep defaults while adding or removing tokens, e.g. `"userAgents": { "exclude": ["curl/"] }` or `"userAgents": { "defaults": true, "include": ["MyAgent/"], "exclude": ["curl/"] }`.
 - **Replace defaults:** Pass an array of literal substring tokens, e.g. `"userAgents": ["MyAgent/"]`.
 - **Disabled by default:** Enable `"userAgents": true` (or an object/array) in `agent-readable.json` (static) or handler options (`defineNextMarkdown` / runtime).

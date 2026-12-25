@@ -1,8 +1,8 @@
 import { patterns } from './agent-patterns.js';
 
 const defaults = [new RegExp(`${patterns.agent.source}|curl/`, 'i'), patterns['ai-crawler']];
-const allowedKeys = new Set(['defaults', 'include', 'exclude']);
-const invalidMessage = 'userAgents must be a boolean, an array of nonempty user-agent tokens, or an object with defaults/include/exclude.';
+const allowedKeys = new Set(['defaults', 'training', 'include', 'exclude']);
+const invalidMessage = 'userAgents must be a boolean, an array of nonempty user-agent tokens, or an object with defaults/training/include/exclude.';
 
 function validateTokenList(list, label = 'userAgents') {
   if (!Array.isArray(list) || list.some(token => typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token))) {
@@ -32,10 +32,14 @@ export function parseUserAgents(value = false) {
   if (value.defaults !== undefined && typeof value.defaults !== 'boolean') {
     throw new TypeError('userAgents.defaults must be a boolean.');
   }
+  if (value.training !== undefined && typeof value.training !== 'boolean') {
+    throw new TypeError('userAgents.training must be a boolean.');
+  }
   if (value.include !== undefined) validateTokenList(value.include, 'userAgents.include');
   if (value.exclude !== undefined) validateTokenList(value.exclude, 'userAgents.exclude');
   const include = [
     ...(value.defaults === false ? [] : defaults),
+    ...(value.training ? [patterns['training-crawler']] : []),
     ...compileLiterals(value.include || []),
   ];
   const exclude = compileLiterals(value.exclude || []);

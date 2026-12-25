@@ -173,6 +173,11 @@ Routing by user agent is disabled by default. Set `userAgents: true` to serve
 Markdown automatically for Mintlify’s `agent` and `ai-crawler` user-agent patterns.
 The default also matches `curl/` because coding agents often fetch pages through the shell.
 Matching is case-insensitive and uses only the User-Agent header.
+
+Training crawlers such as GPTBot, ClaudeBot and CCBot are not part of the default and receive HTML.
+Set `"userAgents": { "training": true }` to include them, or name one with `"include": ["CCBot/"]`.
+See [Training crawlers](runtime.md#training-crawlers) for the reasons.
+
 Pass an object such as `{ "defaults": true, "include": ["MyAgent/"], "exclude": ["curl/"] }` (or `{ "exclude": ["curl/"] }`) to customize the built-in list, or pass an array such as `["MyAgent/"]` to replace the defaults with literal substring tokens. `false` or an empty array disables automatic routing.
 
 For static builds, add `"userAgents": true` (or an object/array) to `agent-readable.json`. For runtime
